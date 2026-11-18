@@ -1,0 +1,6 @@
+first_name,last_name,phone,email,course_of_interest,source,notes
+Rohan,Sharma,9840155001,rohan.sharma@gmail.com,NEET MBBS Coaching,Google Ads,Duplicate of existing lead (same phone & email)
+Kavita,Rao,+91 98401 55099,kavita.rao@gmail.com,NEET Crash Course,Website,Fresh candidate with international format
+Kavita,Rao,09840155099,kavita.different@gmail.com,NEET Crash Course,Walk-in,Duplicate of previous row via 0-prefix phone normalization
+Tarun,Verma,9840155100,tarun.v@gmail.com,JEE Main,Direct,Fresh candidate
+Tarun,Verma,9840155100,tarun.v@gmail.com,JEE Main,Website,Exact duplicate within the same batch
