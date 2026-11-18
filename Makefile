@@ -51,7 +51,7 @@ dev-frontend:
 	cd frontend && npm run dev
 
 # -----------------------------------------------------------------------------
-# Database migrations (Alembic)
+# Database migrations (Alembic) & Seeding
 # -----------------------------------------------------------------------------
 migrate:
 	cd backend && alembic upgrade head
@@ -62,6 +62,9 @@ migrate-down:
 migrate-new:
 	@read -p "Migration message: " msg; \
 	cd backend && alembic revision --autogenerate -m "$$msg"
+
+seed:
+	cd backend && python -m app.scripts.seed_data
 
 # -----------------------------------------------------------------------------
 # Testing
