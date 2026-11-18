@@ -1,0 +1,102 @@
+from __future__ import annotations
+
+import logging
+import uuid
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.core.config import settings
+from app.core.exceptions import LeadPilotException
+from app.core.logging_config import setup_logging, request_id_var
+from app.core.rate_limit import auth_rate_limit_middleware
+
+logger = logging.getLogger("leadpilot")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    setup_logging()
+    logger.info("LeadPilot AI starting up", extra={"request_id": "startup"})
+    yield
+    logger.info("LeadPilot AI shutting down", extra={"request_id": "shutdown"})
+
+
+app = FastAPI(
+    title=settings.APP_NAME,
+    version=settings.APP_VERSION,
+    lifespan=lifespan,
+    docs_url="/docs",
+    redoc_url="/redoc",
+)
+
+# CORS
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.middleware("http")
+async def request_id_middleware(request: Request, call_next):
+    request_id = str(uuid.uuid4())[:8]
+    token = request_id_var.set(request_id)
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request_id
+    request_id_var.reset(token)
+    return response
+
+
+@app.middleware("http")
+async def rate_limit_middleware(request: Request, call_next):
+    return await auth_rate_limit_middleware(request, call_next)
+
+
+# Exception handlers
+@app.exception_handler(LeadPilotException)
+async def leadpilot_exception_handler(request: Request, exc: LeadPilotException):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content={"detail": exc.detail},
+    )
+
+
+@app.exception_handler(Exception)
+async def generic_exception_handler(request: Request, exc: Exception):
+    logger.error(f"Unhandled exception: {exc}", exc_info=True)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error"},
+    )
+
+
+# Routers
+from app.api.v1.auth import router as auth_router
+from app.api.v1.organisations import router as org_router
+from app.api.v1.users import router as users_router
+from app.api.v1.leads import router as leads_router
+from app.api.v1.pipeline import router as pipeline_router
+from app.api.v1.followups import router as followups_router
+from app.api.v1.ai import router as ai_router
+from app.api.v1.recovery import router as recovery_router
+from app.api.v1.reports import router as reports_router
+
+app.include_router(auth_router, prefix="/api/v1")
+app.include_router(org_router, prefix="/api/v1")
+app.include_router(users_router, prefix="/api/v1")
+app.include_router(leads_router, prefix="/api/v1")
+app.include_router(pipeline_router, prefix="/api/v1")
+app.include_router(followups_router, prefix="/api/v1")
+app.include_router(ai_router, prefix="/api/v1")
+app.include_router(recovery_router, prefix="/api/v1")
+app.include_router(reports_router, prefix="/api/v1")
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok", "version": settings.APP_VERSION}
