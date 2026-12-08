@@ -49,6 +49,18 @@ app.add_middleware(
 
 
 @app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault(
+        "Permissions-Policy", "camera=(), microphone=(), geolocation=()"
+    )
+    return response
+
+
+@app.middleware("http")
 async def request_id_middleware(request: Request, call_next):
     request_id = str(uuid.uuid4())[:8]
     token = request_id_var.set(request_id)
@@ -114,18 +126,26 @@ async def health():
 async def readiness():
     """Verify system readiness and database connectivity."""
     try:
-        from app.core.database import async_session_factory
         from sqlalchemy import text
-        async with async_session_factory() as session:
-            await session.execute(text("SELECT 1"))
+        from app.api.v1.dependencies import get_db
+        from app.core.database import AsyncSessionLocal
+
+        override = app.dependency_overrides.get(get_db)
+        if override is not None:
+            async for session in override():
+                await session.execute(text("SELECT 1"))
+                break
+        else:
+            async with AsyncSessionLocal() as session:
+                await session.execute(text("SELECT 1"))
         return {
             "status": "ready",
             "version": settings.APP_VERSION,
             "database": "connected",
         }
     except Exception as e:
-        logger.error(f"Readiness check failed: {e}")
+        logger.error("Readiness check failed: %s", type(e).__name__)
         return JSONResponse(
             status_code=503,
-            content={"status": "not_ready", "database": "disconnected", "detail": str(e)},
+            content={"status": "not_ready", "database": "disconnected"},
         )

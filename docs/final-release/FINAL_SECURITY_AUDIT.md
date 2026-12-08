@@ -1,0 +1,2 @@
+# Final Security Audit
+See [FINAL_SECURITY_AUDIT.md](file:///e:/ethic%20ai/docs/FINAL_SECURITY_AUDIT.md). All local critical/high application controls pass (`108/108`), HTTP security headers are enforced (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`), Git history secret scan is clean (`HISTORY_SCAN_CLEAN`), and `npm audit` breaking-upgrade advisories are documented as open for a controlled dependency upgrade window.

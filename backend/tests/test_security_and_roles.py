@@ -306,3 +306,21 @@ async def test_member_deactivation_and_user_deactivation_revoke_jwt_immediately(
     )
     assert rem_res.status_code == 200
     assert (await async_client.get("/api/v1/leads", headers=c_headers)).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_health_and_readiness_probes(async_client: AsyncClient):
+    """Verify /health, /ready, X-Request-ID, and OWASP security headers."""
+    h = await async_client.get("/health")
+    assert h.status_code == 200
+    assert h.json()["status"] == "ok"
+    assert "X-Request-ID" in h.headers
+    assert h.headers.get("X-Content-Type-Options") == "nosniff"
+    assert h.headers.get("X-Frame-Options") == "DENY"
+    assert h.headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
+
+    r = await async_client.get("/ready")
+    assert r.status_code == 200
+    assert r.json()["status"] == "ready"
+    assert r.json()["database"] == "connected"
+    assert "X-Request-ID" in r.headers
