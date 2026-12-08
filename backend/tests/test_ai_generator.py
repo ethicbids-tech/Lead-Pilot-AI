@@ -243,3 +243,45 @@ async def test_tenant_isolation_ai(async_client: AsyncClient):
         headers=auth_headers(tokens_b),
     )
     assert b_appr.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_ai_message_generation_blocked_when_opted_out(async_client: AsyncClient):
+    tokens = await register_org(async_client, "opt_out_test@example.com", "OptOut Test Institute")
+    headers = auth_headers(tokens)
+
+    # Create lead
+    lead_res = await async_client.post(
+        "/api/v1/leads",
+        json={
+            "first_name": "Rohan",
+            "phone": "+919988776655",
+            "course_of_interest": "B.Tech AI",
+        },
+        headers=headers,
+    )
+    assert lead_res.status_code == 201
+    lead_id = lead_res.json()["id"]
+
+    # Opt lead out
+    patch_res = await async_client.patch(
+        f"/api/v1/leads/{lead_id}",
+        json={"is_opted_out": True},
+        headers=headers,
+    )
+    assert patch_res.status_code == 200
+    assert patch_res.json()["is_opted_out"] is True
+
+    # Attempt to generate message -> Should fail with 422
+    gen_res = await async_client.post(
+        "/api/v1/ai/generate",
+        json={
+            "lead_id": lead_id,
+            "language": "en",
+            "channel": "whatsapp",
+            "objective": "followup",
+        },
+        headers=headers,
+    )
+    assert gen_res.status_code == 422
+    assert "opted out" in gen_res.json()["detail"].lower()

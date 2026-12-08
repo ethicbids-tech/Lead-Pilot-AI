@@ -3,6 +3,7 @@ export type Role =
   | 'owner'
   | 'admission_manager'
   | 'counsellor'
+  | 'auditor'
   | 'viewer'
 
 export type Priority = 'Hot' | 'Warm' | 'Cold'
@@ -34,8 +35,22 @@ export interface Organisation {
   name: string
   slug: string
   plan: 'starter' | 'growth' | 'business'
+  settings?: Record<string, any> | null
   is_active: boolean
   created_at: string
+}
+
+export interface OrganisationUsage {
+  organisation_id: string
+  plan: 'starter' | 'growth' | 'business'
+  monthly_price_inr: number
+  is_active: boolean
+  leads_used: number
+  leads_limit: number
+  seats_used: number
+  seats_limit: number
+  ai_used_this_month: number
+  ai_limit: number
 }
 
 export interface Membership {
@@ -47,6 +62,52 @@ export interface Membership {
   created_at: string
   user_email?: string
   user_name?: string
+}
+
+export interface OrganisationInvite {
+  id: string
+  organisation_id: string
+  email: string
+  role: Role
+  is_used: boolean
+  is_revoked: boolean
+  delivery_status?: 'pending' | 'sent' | 'failed'
+  delivery_error?: string | null
+  expires_at: string
+  created_at: string
+  invited_by_id?: string | null
+  status: 'pending' | 'accepted' | 'revoked' | 'expired'
+}
+
+export interface InviteCreateResponse {
+  id: string
+  email: string
+  role: Role
+  expires_at: string
+  accept_url: string
+  email_sent: boolean
+  message: string
+}
+
+export interface InvitePreview {
+  email: string
+  role: Role
+  organisation_name: string
+  expires_at: string
+}
+
+export interface AppNotification {
+  id: string
+  organisation_id: string
+  user_id: string
+  notification_type: 'followup_reminder' | 'overdue_task' | 'escalation' | 'invitation' | string
+  title: string
+  message: string
+  resource_type?: string | null
+  resource_id?: string | null
+  is_read: boolean
+  read_at?: string | null
+  created_at: string
 }
 
 export interface AuthTokens {
@@ -310,6 +371,149 @@ export interface RecoverySummary {
   recovery_health_score: number
   estimated_recoverable_admissions: number
 }
+
+export type RecoveryCategory =
+  | 'ALL'
+  | 'URGENT RECOVERY'
+  | 'HIGH PRIORITY'
+  | 'FOLLOW-UP DUE'
+  | 'RE-ENGAGEMENT'
+  | 'APPLICATION RECOVERY'
+  | 'COUNSELLING RECOVERY'
+  | 'HEALTHY PIPELINE'
+
+export interface RecoveryOverview {
+  urgent_recovery_count: number
+  high_priority_count: number
+  followup_due_count: number
+  re_engagement_count: number
+  application_recovery_count: number
+  counselling_recovery_count: number
+  healthy_pipeline_count: number
+  total_at_risk: number
+  recovery_health_score: number
+  estimated_recoverable_admissions: number
+}
+
+export interface RecoveryQueueItem {
+  lead_id: string
+  student_name: string
+  phone: string
+  email?: string | null
+  course?: string | null
+  source: string
+  pipeline_stage: string
+  recovery_category: string
+  recovery_score: number
+  last_contact_date?: string | null
+  days_inactive: number
+  assigned_counsellor_id?: string | null
+  assigned_counsellor_name?: string | null
+  recommended_action: string
+  is_eligible_for_outreach: boolean
+  is_opted_out: boolean
+}
+
+export interface RecoveryQueueResponse {
+  items: RecoveryQueueItem[]
+  total: number
+  page: number
+  page_size: number
+  total_pages: number
+}
+
+export interface RecoveryLeadDetail {
+  lead_id: string
+  student_name: string
+  phone: string
+  email?: string | null
+  course?: string | null
+  pipeline_stage: string
+  assigned_counsellor_id?: string | null
+  assigned_counsellor_name?: string | null
+  is_opted_out: boolean
+  score_detail: {
+    lead_id: string
+    lead_name: string
+    recovery_score: number
+    recovery_category: string
+    is_eligible_for_outreach: boolean
+    factors: Array<{ name: string; points: number; reason: string; impact_type: string }>
+    explanation: string
+    recommended_action: string
+    days_inactive: number
+    unanswered_followups_count: number
+    deadline_proximity_days?: number | null
+  }
+  activities: Array<{
+    id: string
+    activity_type: string
+    title: string
+    description?: string | null
+    created_at?: string | null
+  }>
+  tasks: Array<{
+    id: string
+    title: string
+    task_type: string
+    status: string
+    priority: string
+    scheduled_at?: string | null
+    is_escalated: boolean
+    reschedule_count: number
+  }>
+  dynamic_recommendation: string
+}
+
+export interface RecoveryActionRequest {
+  action_type: 'assign_counsellor' | 'schedule_followup' | 'mark_contacted' | 'change_stage' | 'record_activity' | 'opt_out'
+  assigned_to_id?: string
+  followup_title?: string
+  followup_type?: string
+  scheduled_at?: string
+  new_stage?: string
+  stage_reason?: string
+  activity_type?: string
+  notes?: string
+}
+
+export interface RecoveryActionResponse {
+  success: boolean
+  message: string
+  lead_id: string
+  updated_recovery_score: number
+  updated_recovery_category: string
+  activity_id?: string | null
+}
+
+export interface RecoveryAnalyticsResponse {
+  category_distribution: Array<{ category: string; count: number; color: string }>
+  course_recovery_stats: Array<{ course: string; total_leads: number; at_risk_leads: number }>
+  recovery_conversion_rate: number
+  total_at_risk: number
+  total_recovered: number
+  recovery_health_score: number
+}
+
+export interface RecoveryGenerateMessageRequest {
+  scenario: string
+  language: 'en' | 'ta' | 'bilingual'
+  channel?: string
+  custom_instruction?: string
+}
+
+export interface RecoveryGenerateMessageResponse {
+  id: string
+  lead_id: string
+  scenario: string
+  language: string
+  channel: string
+  generated_content: string
+  recommendation_reason: string
+  is_approved: boolean
+  created_at: string
+}
+
 
 export interface SuggestedRecoveryMessage {
   lead_id: string

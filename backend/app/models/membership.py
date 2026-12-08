@@ -10,7 +10,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.models.base import Base
 
 
-VALID_ROLES = ("super_admin", "owner", "admission_manager", "counsellor", "viewer")
+VALID_ROLES = ("super_admin", "owner", "admission_manager", "counsellor", "auditor", "viewer")
 
 
 class Membership(Base):

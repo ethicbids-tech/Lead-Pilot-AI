@@ -31,6 +31,16 @@ from app.schemas.lead import (
 from app.services.activity_service import ActivityService
 
 
+def sanitize_csv_value(val: str | None) -> str | None:
+    """Neutralize potential CSV formula injection vectors (=, +, -, @, \t, \r)."""
+    if not val:
+        return val
+    cleaned = val.strip()
+    if cleaned and cleaned[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + cleaned
+    return cleaned
+
+
 class LeadService:
     def __init__(self, db: AsyncSession):
         self.db = db
@@ -407,11 +417,11 @@ class LeadService:
 
         for idx, row in enumerate(reader, start=2):
             raw_phone = row.get(header_map["phone"], "").strip()
-            raw_name = row.get(header_map["first_name"], "").strip()
-            raw_last_name = row.get(header_map.get("last_name", ""), "").strip() or None
+            raw_name = sanitize_csv_value(row.get(header_map["first_name"], "").strip())
+            raw_last_name = sanitize_csv_value(row.get(header_map.get("last_name", ""), "").strip() or None)
             raw_email = row.get(header_map.get("email", ""), "").strip() or None
-            raw_course = row.get(header_map.get("course_of_interest", ""), "").strip() or default_course
-            raw_source = row.get(header_map.get("source", ""), "").strip() or default_source
+            raw_course = sanitize_csv_value(row.get(header_map.get("course_of_interest", ""), "").strip() or default_course)
+            raw_source = sanitize_csv_value(row.get(header_map.get("source", ""), "").strip() or default_source)
 
             if not raw_phone or len(normalize_phone(raw_phone)) < 7:
                 failed += 1

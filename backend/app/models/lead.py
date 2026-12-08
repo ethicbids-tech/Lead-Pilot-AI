@@ -62,6 +62,10 @@ class Lead(Base, TimestampMixin):
     # Recovery intelligence
     last_contacted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     recovery_status: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    recovery_score: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    recovery_category: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    is_opted_out: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    opted_out_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     # Relationships
     assigned_to: Mapped[User | None] = relationship("User", foreign_keys=[assigned_to_id], lazy="selectin")
@@ -77,4 +81,7 @@ class Lead(Base, TimestampMixin):
         Index("ix_leads_created_at", "organisation_id", "created_at"),
         Index("ix_leads_last_contacted_at", "organisation_id", "last_contacted_at"),
         Index("ix_leads_recovery_status", "organisation_id", "recovery_status"),
+        Index("ix_leads_recovery_score", "organisation_id", "recovery_score"),
+        Index("ix_leads_recovery_category", "organisation_id", "recovery_category"),
+        Index("ix_leads_is_opted_out", "organisation_id", "is_opted_out"),
     )

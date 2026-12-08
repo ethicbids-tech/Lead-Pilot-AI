@@ -83,6 +83,9 @@ class AIService:
         if lead.organisation_id != organisation_id:
             raise TenantIsolationError("Access denied: Lead belongs to another organisation")
 
+        if getattr(lead, "is_opted_out", False):
+            raise ValidationError("Student has opted out of communications. Message generation blocked.")
+
         if user_role == "counsellor" and lead.assigned_to_id != user_id:
             raise TenantIsolationError("Counsellor can only generate messages for assigned leads")
 
@@ -101,7 +104,12 @@ class AIService:
             ).strip()
 
         # Build educational context prompt
-        lang_str = "Tamil" if request.language == "ta" else "English"
+        if request.language == "ta":
+            lang_str = "Tamil"
+        elif request.language == "bilingual":
+            lang_str = "Bilingual (English + Tamil)"
+        else:
+            lang_str = "English"
         prompt = (
             f"You are an admissions counselor for an educational institution.\n"
             f"Generate a personalized, highly engaging {request.channel.upper()} message in {lang_str}.\n"

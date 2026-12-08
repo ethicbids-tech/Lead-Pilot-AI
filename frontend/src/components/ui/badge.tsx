@@ -14,6 +14,10 @@ const badgeVariants = cva(
         success: 'border-transparent bg-emerald-600/20 text-emerald-400 border border-emerald-500/30',
         warning: 'border-transparent bg-amber-500/20 text-amber-300 border border-amber-500/30',
         violet: 'border-transparent bg-violet-600/20 text-violet-300 border border-violet-500/30',
+        blue: 'border-transparent bg-blue-600/20 text-blue-400 border border-blue-500/30',
+        rose: 'border-transparent bg-rose-600/20 text-rose-400 border border-rose-500/30',
+        amber: 'border-transparent bg-amber-500/20 text-amber-300 border border-amber-500/30',
+        emerald: 'border-transparent bg-emerald-600/20 text-emerald-400 border border-emerald-500/30',
       },
     },
     defaultVariants: {

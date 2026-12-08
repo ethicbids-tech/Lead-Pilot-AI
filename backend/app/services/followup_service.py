@@ -295,6 +295,9 @@ class FollowupService:
                 metadata_info={"task_id": str(task.id)},
             )
 
+        from app.services.notification_service import NotificationService
+
+        await NotificationService(self.db).sync_followup_notifications(organisation_id)
         return {"escalated_count": escalated_count}
 
     async def get_summary(

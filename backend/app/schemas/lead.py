@@ -70,6 +70,7 @@ class LeadUpdate(BaseModel):
     notes: str | None = None
     custom_fields: dict[str, Any] | None = None
     is_active: bool | None = None
+    is_opted_out: bool | None = None
 
 
 class LeadAssignRequest(BaseModel):
@@ -111,6 +112,10 @@ class LeadResponse(BaseModel):
     is_active: bool
     last_contacted_at: datetime | None = None
     recovery_status: str | None = None
+    recovery_score: int = 0
+    recovery_category: str | None = None
+    is_opted_out: bool = False
+    opted_out_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
 

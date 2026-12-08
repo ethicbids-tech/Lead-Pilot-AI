@@ -12,7 +12,7 @@ from app.schemas.lead import LeadResponse, LeadUserSummary
 class AIGenerateRequest(BaseModel):
     lead_id: uuid.UUID
     objective: str = Field("followup", description="Objective: followup, counselling_invite, fee_inquiry, reengagement")
-    language: str = Field("en", description="'en' for English or 'ta' for Tamil")
+    language: str = Field("en", description="'en' for English, 'ta' for Tamil, or 'bilingual' for English+Tamil")
     channel: str = Field("whatsapp", description="whatsapp, sms, or email")
     custom_instruction: str | None = Field(None, max_length=500, description="Optional counsellor note to guide the AI")
 

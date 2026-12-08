@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { Sidebar } from './sidebar'
 import { Header } from './header'
@@ -32,6 +33,7 @@ export function Shell({ children }: ShellProps) {
   const pathname = usePathname()
   const router = useRouter()
   const user = getCurrentUser()
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
   const handleSignOut = () => {
     clearTokens()
@@ -42,13 +44,33 @@ export function Shell({ children }: ShellProps) {
 
   return (
     <div className="flex h-screen overflow-hidden bg-[#0f172a]">
-      {/* Sidebar */}
-      <Sidebar
-        orgName={user?.orgName ?? 'Your Organisation'}
-        userName={user?.name ?? 'User'}
-        userRole={user?.role ?? 'viewer'}
-        onSignOut={handleSignOut}
-      />
+      {/* Desktop Sidebar */}
+      <div className="hidden md:flex">
+        <Sidebar
+          orgName={user?.orgName ?? 'Your Organisation'}
+          userName={user?.name ?? 'User'}
+          userRole={user?.role ?? 'viewer'}
+          onSignOut={handleSignOut}
+        />
+      </div>
+
+      {/* Mobile Drawer Sidebar */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 flex md:hidden">
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div className="relative z-10 flex h-full">
+            <Sidebar
+              orgName={user?.orgName ?? 'Your Organisation'}
+              userName={user?.name ?? 'User'}
+              userRole={user?.role ?? 'viewer'}
+              onSignOut={handleSignOut}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Main content */}
       <div className="flex flex-col flex-1 min-w-0 overflow-hidden">
@@ -58,6 +80,7 @@ export function Shell({ children }: ShellProps) {
           userName={user?.name ?? 'User'}
           userEmail={user?.email ?? ''}
           onSignOut={handleSignOut}
+          onMenuToggle={() => setMobileMenuOpen((prev) => !prev)}
         />
 
         {/* Scrollable page area */}

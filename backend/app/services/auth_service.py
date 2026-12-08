@@ -84,6 +84,8 @@ class AuthService:
         if claims.get("type") != "refresh":
             raise AuthenticationError("Invalid refresh token")
         user = await self.get_user_by_id(claims["sub"])
+        if not user.is_active:
+            raise AuthenticationError("Account is deactivated")
         return self.create_tokens(user, organisation_id, role)
 
     async def get_user_by_id(self, user_id: str) -> User:

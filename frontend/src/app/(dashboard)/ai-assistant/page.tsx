@@ -43,7 +43,7 @@ export default function AIAssistantPage() {
 
   // Generator form
   const [selectedLeadId, setSelectedLeadId] = useState('')
-  const [language, setLanguage] = useState<'en' | 'ta'>('en')
+  const [language, setLanguage] = useState<'en' | 'ta' | 'bilingual'>('en')
   const [channel, setChannel] = useState<'whatsapp' | 'sms' | 'email'>('whatsapp')
   const [objective, setObjective] = useState('counselling_invite')
   const [customInstruction, setCustomInstruction] = useState('')
@@ -241,11 +241,11 @@ export default function AIAssistantPage() {
                 <Languages className="w-3.5 h-3.5 text-blue-400" />
                 Target Language
               </Label>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   onClick={() => setLanguage('en')}
-                  className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-all ${
+                  className={`py-2 px-2.5 rounded-lg text-xs font-semibold border transition-all ${
                     language === 'en'
                       ? 'bg-blue-600 border-blue-500 text-white'
                       : 'border-[#334155] bg-[#0f172a] text-slate-400 hover:text-white'
@@ -256,13 +256,24 @@ export default function AIAssistantPage() {
                 <button
                   type="button"
                   onClick={() => setLanguage('ta')}
-                  className={`py-2 px-3 rounded-lg text-xs font-semibold border transition-all ${
+                  className={`py-2 px-2.5 rounded-lg text-xs font-semibold border transition-all ${
                     language === 'ta'
                       ? 'bg-blue-600 border-blue-500 text-white'
                       : 'border-[#334155] bg-[#0f172a] text-slate-400 hover:text-white'
                   }`}
                 >
-                  தமிழ் (Tamil)
+                  தமிழ்
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLanguage('bilingual')}
+                  className={`py-2 px-2.5 rounded-lg text-xs font-semibold border transition-all ${
+                    language === 'bilingual'
+                      ? 'bg-blue-600 border-blue-500 text-white'
+                      : 'border-[#334155] bg-[#0f172a] text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Bilingual
                 </button>
               </div>
             </div>

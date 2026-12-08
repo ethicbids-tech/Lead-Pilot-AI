@@ -108,6 +108,8 @@ async def refresh(
             raise HTTPException(status_code=401, detail="Invalid refresh token")
 
         user = await auth_service.get_user_by_id(claims["sub"])
+        if not user.is_active:
+            raise AuthenticationError("Account is deactivated")
 
         # Get membership
         result = await db.execute(

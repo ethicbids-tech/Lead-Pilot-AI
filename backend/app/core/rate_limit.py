@@ -43,7 +43,11 @@ async def auth_rate_limit_middleware(request: Request, call_next: Callable):
     if settings.ENVIRONMENT == "testing" or client_host in ("testclient", "test"):
         return await call_next(request)
 
-    if request.url.path.startswith("/api/v1/auth"):
+    if (
+        request.url.path.startswith("/api/v1/auth")
+        or "/invites" in request.url.path
+        or request.url.path.endswith("/invite")
+    ):
         if is_rate_limited(client_host):
             return JSONResponse(
                 status_code=429,

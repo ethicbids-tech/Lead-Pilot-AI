@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState, useTransition } from 'react'
+import Link from 'next/link'
 import {
   Users,
   Plus,
@@ -333,9 +334,12 @@ export default function LeadsPage() {
                 {leads.map((lead) => (
                   <tr key={lead.id} className="hover:bg-[#334155]/30 transition-colors">
                     <td className="py-3.5 px-4">
-                      <div className="font-semibold text-white">
+                      <Link
+                        href={`/leads/${lead.id}`}
+                        className="font-semibold text-white hover:text-blue-400 transition-colors"
+                      >
                         {lead.first_name} {lead.last_name || ''}
-                      </div>
+                      </Link>
                       <div className="text-xs text-blue-400 mt-0.5">
                         {lead.course_of_interest || 'General Admission'}
                       </div>

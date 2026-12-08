@@ -1,140 +1,73 @@
-# 🚀 LeadPilot AI
+# LeadPilot AI
 
-> **Intelligent Admission CRM for Indian Educational Institutions**
-
-LeadPilot AI is a B2B SaaS platform that empowers colleges, universities, and coaching institutes across India to capture, nurture, and convert prospective students — powered by AI-driven insights and automation.
+> **AI-Powered Admission Recovery & Conversion Intelligence SaaS for Indian Educational Institutions**  
+> Developed by **Ethicbids Technologies**
 
 ---
 
 ## Tech Stack
 
-| Layer | Technology |
-|---|---|
-| **Backend** | ![Python](https://img.shields.io/badge/Python-3.14-blue) ![FastAPI](https://img.shields.io/badge/FastAPI-0.136-green) ![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.0-red) |
-| **Frontend** | ![Next.js](https://img.shields.io/badge/Next.js-15-black) ![TypeScript](https://img.shields.io/badge/TypeScript-5-blue) ![Tailwind](https://img.shields.io/badge/Tailwind-3-cyan) |
-| **Database** | ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue) via Supabase |
-| **Auth** | JWT (HS256) with refresh token rotation |
-| **AI** | Anthropic Claude 3.5 Haiku (pluggable provider) |
-| **Task Queue** | Celery + Redis *(Milestone 3+)* |
-| **Migrations** | Alembic |
-| **Testing** | pytest · vitest |
+- **Frontend:** Next.js 15, React 19, TypeScript, Tailwind CSS
+- **Backend:** FastAPI, Python 3.14.4, SQLAlchemy 2.1.9, Alembic (`001` → `009`)
+- **Database:** PostgreSQL 16 (with `aiosqlite` for isolated unit/integration tests)
+- **Auth & Security:** HS256 JWT (access + refresh), bcrypt password hashing, active user/membership verification, RBAC (`owner`, `admission_manager`, `counsellor`, `auditor`, `viewer`), rate limiting
+- **Email & AI:** Configurable email provider (`console` / `smtp` with retry), pluggable AI provider (`mock` / `anthropic`) with human-in-the-loop approval and opt-out enforcement
 
 ---
 
-## Getting Started
+## Implemented Modules
 
-### Prerequisites
-
-- **Python** 3.14+
-- **Node.js** 18+
-- **PostgreSQL** 16 — hosted via [Supabase](https://supabase.com) (recommended) or local Docker
-- `make` (optional, for Makefile shortcuts)
+- **Auth & Multi-Tenant Organisations:** Registration, login, token refresh, tenant-scoped APIs
+- **Team & Email Invitations:** SHA-256 hashed invite tokens, expiry, revocation, resend token rotation, delivery status tracking, role changes, activation/deactivation, last-owner protection
+- **Lead Management & Pipeline:** CRUD, CSV import with duplicate detection, 11-stage Kanban pipeline, `/leads/[id]` dossier, activity timeline
+- **Follow-ups & Notifications:** Scheduled follow-ups, overdue escalation sweep, deduplicated in-app notifications & preferences
+- **Recovery Intelligence & AI Assistant:** Explainable recovery scoring, prioritized recovery queue, English / Tamil / Bilingual draft generation with mandatory human review and opt-out enforcement
+- **Analytics, Settings & Subscription Quotas:** Executive & counsellor reports, Starter/Growth/Business lead/seat/AI quotas, institution branding/courses/SLA settings, CSV/JSON data export (formula-sanitized)
 
 ---
 
-### Backend Setup
+## Local Setup
 
+### Backend
 ```bash
-# 1. Clone the repository
-git clone https://github.com/ethicbids/leadpilot-ai.git
-cd leadpilot-ai
-
-# 2. Create and activate a virtual environment
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-
-# 3. Copy environment template and fill in values
-cp backend/.env.example backend/.env
-
-# 4. Install dependencies
-pip install -r backend/requirements.txt
-# or: make install-backend
-
-# 5. Run database migrations
 cd backend
+cp .env.example .env
+pip install -r requirements.txt
 alembic upgrade head
-# or (from root): make migrate
-
-# 6. Start the development server
 uvicorn app.main:app --reload --port 8000
-# or: make dev-backend
 ```
 
-API docs available at `http://localhost:8000/docs`
-
----
-
-### Frontend Setup
-
+### Frontend
 ```bash
-# From the repo root
 cd frontend
-
-# 1. Copy environment template
-cp .env.local.example .env.local
-# Edit .env.local and set NEXT_PUBLIC_API_URL=http://localhost:8000
-
-# 2. Install dependencies
-npm install
-
-# 3. Start the dev server
+cp .env.example .env.local
+npm ci
 npm run dev
-# or (from root): make dev-frontend
 ```
 
-App available at `http://localhost:3000`
+### Verification Commands
+```bash
+# Backend
+cd backend && python -m pytest tests/ -v --tb=short
+cd backend && python -m alembic heads
+cd backend && python -m app.scripts.verify_system
 
----
-
-## Milestone Progress
-
-| Milestone | Description | Status |
-|---|---|---|
-| **M1** | Foundation — Auth, Orgs, Multi-tenancy | ✅ Complete |
-| **M2** | Lead Capture & Pipeline | 🔲 Pending |
-| **M3** | AI Lead Scoring & Task Automation | 🔲 Pending |
-| **M4** | Communication Hub (Email/WhatsApp) | 🔲 Pending |
-| **M5** | Analytics & Reporting Dashboard | 🔲 Pending |
-| **M6** | Integrations (Webhooks, Zapier, Sheets) | 🔲 Pending |
-| **M7** | Mobile App & Offline Mode | 🔲 Pending |
-
----
-
-## Module Overview
-
-| # | Module | Description |
-|---|---|---|
-| 1 | **Auth & Identity** | JWT auth, registration, login, refresh tokens |
-| 2 | **Organisation Management** | Multi-tenant orgs, invites, plan management |
-| 3 | **User & Role Management** | RBAC with 5 roles: super_admin → viewer |
-| 4 | **Lead Capture** | Web forms, CSV import, manual entry |
-| 5 | **Pipeline Management** | Kanban stages, custom workflows |
-| 6 | **Follow-up & Tasks** | Reminders, escalations, activity log |
-| 7 | **AI Scoring & Insights** | LLM-powered lead quality scoring |
-| 8 | **Communication Hub** | Email, WhatsApp, SMS templates |
-| 9 | **Analytics** | Conversion funnels, cohort reports |
-| 10 | **Integrations** | Webhooks, Sheets, external CRMs |
-
----
-
-## Contributing
-
-This is a proprietary project. External contributions are not accepted. Internal team members should follow the [Development Guide](docs/development-guide.md).
-
-Branch strategy:
-
-```
-main          ← stable, tagged releases
-develop       ← integration branch
-feature/*     ← new features (branch from develop)
-fix/*         ← bug fixes
-hotfix/*      ← urgent production fixes (branch from main)
+# Frontend
+cd frontend && npm run type-check && npm test && npm run lint && npm run build
 ```
 
 ---
 
-## License
+## Documentation Index
 
-**Proprietary — All rights reserved.**
-
-© 2024 Ethicbids Technologies Pvt. Ltd. Unauthorised copying, modification, or distribution of this software is strictly prohibited.
+- [Architecture](file:///e:/ethic%20ai/docs/architecture.md)
+- [Phase 5 Final Audit](file:///e:/ethic%20ai/docs/phase5-final-audit.md)
+- [Database Operations](file:///e:/ethic%20ai/docs/database-operations.md)
+- [Phase 5 Security Release Audit](file:///e:/ethic%20ai/docs/phase5-security-release-audit.md)
+- [Email Delivery Setup](file:///e:/ethic%20ai/docs/email-delivery-setup.md)
+- [Deployment Guide](file:///e:/ethic%20ai/docs/phase5-deployment-guide.md)
+- [Operations Runbook](file:///e:/ethic%20ai/docs/operations-runbook.md)
+- [Commercial Readiness](file:///e:/ethic%20ai/docs/commercial-readiness.md)
+- [Pilot Onboarding Checklist](file:///e:/ethic%20ai/docs/pilot-onboarding-checklist.md)
+- [CI/CD & Release Process](file:///e:/ethic%20ai/docs/ci-cd-release-process.md)
+- [Phase 5 Final Release Report](file:///e:/ethic%20ai/docs/phase5-final-release-report.md)

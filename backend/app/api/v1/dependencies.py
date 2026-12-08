@@ -6,17 +6,21 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_async_db
-from app.core.exceptions import AuthenticationError, AuthorizationError
+from app.core.exceptions import AuthenticationError
 from app.core.security import verify_token
-from sqlalchemy.ext.asyncio import AsyncSession
+from app.models.membership import Membership
+from app.models.user import User
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
 # Higher index = more permissions
 ROLE_HIERARCHY = {
     "viewer": 0,
+    "auditor": 0,
     "counsellor": 1,
     "admission_manager": 2,
     "owner": 3,
@@ -32,8 +36,14 @@ class CurrentUser:
     role: str
 
 
+async def get_db() -> AsyncSession:
+    async for session in get_async_db():
+        yield session
+
+
 async def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> CurrentUser:
     if not credentials:
         raise HTTPException(
@@ -57,11 +67,49 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    user_id_str = claims.get("sub", "")
+    org_id_str = claims.get("org", "")
+    role = claims.get("role", "viewer")
+
+    try:
+        user_uuid = uuid.UUID(user_id_str)
+    except ValueError:
+        raise HTTPException(status_code=401, detail="Invalid subject claim")
+
+    user_res = await db.execute(select(User).where(User.id == user_uuid))
+    user = user_res.scalar_one_or_none()
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Account is inactive or deactivated",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if org_id_str:
+        try:
+            org_uuid = uuid.UUID(org_id_str)
+        except ValueError:
+            raise HTTPException(status_code=401, detail="Invalid organisation claim")
+        mem_res = await db.execute(
+            select(Membership).where(
+                Membership.organisation_id == org_uuid,
+                Membership.user_id == user_uuid,
+                Membership.is_active == True,
+            )
+        )
+        membership = mem_res.scalar_one_or_none()
+        if not membership:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Organisation membership is inactive or revoked",
+            )
+        role = membership.role
+
     return CurrentUser(
-        id=claims["sub"],
-        email=claims.get("email", ""),
-        organisation_id=claims.get("org", ""),
-        role=claims.get("role", "viewer"),
+        id=str(user.id),
+        email=user.email,
+        organisation_id=org_id_str,
+        role=role,
     )
 
 
@@ -79,8 +127,3 @@ def require_role(*allowed_roles: str):
         return current_user
 
     return _check_role
-
-
-async def get_db() -> AsyncSession:
-    async for session in get_async_db():
-        yield session

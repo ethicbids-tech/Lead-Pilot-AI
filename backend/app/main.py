@@ -20,6 +20,11 @@ logger = logging.getLogger("leadpilot")
 async def lifespan(app: FastAPI):
     setup_logging()
     logger.info("LeadPilot AI starting up", extra={"request_id": "startup"})
+    if settings.is_production:
+        if settings.SECRET_KEY in ("change-me-in-production", "your-super-secret-key-change-in-production", ""):
+            logger.warning("SECURITY WARNING: Default SECRET_KEY detected in production environment")
+        if "*" in settings.cors_origins_list:
+            logger.warning("SECURITY WARNING: Wildcard CORS origin detected in production environment")
     yield
     logger.info("LeadPilot AI shutting down", extra={"request_id": "shutdown"})
 
@@ -28,8 +33,9 @@ app = FastAPI(
     title=settings.APP_NAME,
     version=settings.APP_VERSION,
     lifespan=lifespan,
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
 )
 
 # CORS
@@ -85,6 +91,7 @@ from app.api.v1.followups import router as followups_router
 from app.api.v1.ai import router as ai_router
 from app.api.v1.recovery import router as recovery_router
 from app.api.v1.reports import router as reports_router
+from app.api.v1.notifications import router as notifications_router
 
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(org_router, prefix="/api/v1")
@@ -95,8 +102,30 @@ app.include_router(followups_router, prefix="/api/v1")
 app.include_router(ai_router, prefix="/api/v1")
 app.include_router(recovery_router, prefix="/api/v1")
 app.include_router(reports_router, prefix="/api/v1")
+app.include_router(notifications_router, prefix="/api/v1")
 
 
 @app.get("/health")
 async def health():
     return {"status": "ok", "version": settings.APP_VERSION}
+
+
+@app.get("/ready")
+async def readiness():
+    """Verify system readiness and database connectivity."""
+    try:
+        from app.core.database import async_session_factory
+        from sqlalchemy import text
+        async with async_session_factory() as session:
+            await session.execute(text("SELECT 1"))
+        return {
+            "status": "ready",
+            "version": settings.APP_VERSION,
+            "database": "connected",
+        }
+    except Exception as e:
+        logger.error(f"Readiness check failed: {e}")
+        return JSONResponse(
+            status_code=503,
+            content={"status": "not_ready", "database": "disconnected", "detail": str(e)},
+        )

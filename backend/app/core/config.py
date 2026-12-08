@@ -12,6 +12,12 @@ PLAN_LIMITS: dict[str, dict[str, int]] = {
     "business": {"leads": 10000, "users": 50, "ai_gen": 2000},
 }
 
+PLAN_PRICING_INR: dict[str, int] = {
+    "starter": 999,
+    "growth": 1999,
+    "business": 3999,
+}
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -35,6 +41,16 @@ class Settings(BaseSettings):
     AI_PROVIDER: str = "anthropic"
     AI_MODEL: str = "claude-3-5-haiku-20241022"
     AI_API_KEY: str = ""
+
+    # Email
+    EMAIL_PROVIDER: str = "console"  # "console" | "smtp"
+    SMTP_HOST: str = "smtp.gmail.com"
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_ADDRESS: str = "noreply@leadpilot.ai"
+    FRONTEND_URL: str = "http://localhost:3000"
+    INVITE_EXPIRE_DAYS: int = 7
 
     # App
     ENVIRONMENT: str = "development"

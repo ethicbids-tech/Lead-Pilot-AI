@@ -172,3 +172,41 @@ async def test_list_organisations(async_client: AsyncClient, create_user_and_org
     )
     assert resp.status_code == 200
     assert len(resp.json()) >= 1
+
+
+@pytest.mark.asyncio
+async def test_get_my_organisations_alias(async_client: AsyncClient, create_user_and_org):
+    tokens, _ = create_user_and_org
+    access_token = tokens["access_token"]
+
+    resp = await async_client.get(
+        "/api/v1/organisations/me",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert resp.status_code == 200
+    assert len(resp.json()) >= 1
+
+
+@pytest.mark.asyncio
+async def test_get_organisation_members(async_client: AsyncClient, create_user_and_org):
+    tokens, _ = create_user_and_org
+    access_token = tokens["access_token"]
+
+    # Get org id
+    resp = await async_client.get(
+        "/api/v1/organisations/me",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    org_id = resp.json()[0]["id"]
+
+    # Get members
+    resp = await async_client.get(
+        f"/api/v1/organisations/{org_id}/members",
+        headers={"Authorization": f"Bearer {access_token}"},
+    )
+    assert resp.status_code == 200
+    members = resp.json()
+    assert len(members) >= 1
+    assert "user_email" in members[0]
+    assert "user_name" in members[0]
+    assert "role" in members[0]
