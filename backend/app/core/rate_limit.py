@@ -55,7 +55,7 @@ def is_rate_limited(ip: str) -> bool:
 
 
 async def is_rate_limited_async(ip: str) -> bool:
-    """Distributed Redis sliding-window rate limit check with safe in-memory fallback."""
+    """Distributed Redis sliding-window rate limit check with explicit production failure policy."""
     client = _get_redis_client()
     if client is not None:
         now = time.time()
@@ -75,9 +75,15 @@ async def is_rate_limited_async(ip: str) -> bool:
                 return True
             return False
         except Exception as exc:
+            if settings.is_production and settings.REDIS_FAIL_CLOSED_IN_PRODUCTION:
+                logger.error("Production Redis rate limiter failed (fail-closed): %s", type(exc).__name__)
+                raise RuntimeError("Rate limiter store unavailable") from exc
             global _redis_warned
             if not _redis_warned:
-                logger.warning("Redis rate limiter fallback to memory: %s", type(exc).__name__)
+                logger.warning(
+                    "Redis rate limiter unavailable; using non-distributed in-memory fallback: %s",
+                    type(exc).__name__,
+                )
                 _redis_warned = True
 
     return is_rate_limited(ip)
@@ -101,9 +107,15 @@ async def auth_rate_limit_middleware(request: Request, call_next: Callable):
         or "/invites" in request.url.path
         or request.url.path.endswith("/invite")
     ):
-        if await is_rate_limited_async(client_host):
+        try:
+            if await is_rate_limited_async(client_host):
+                return JSONResponse(
+                    status_code=429,
+                    content={"detail": "Too many requests. Please try again later."},
+                )
+        except RuntimeError:
             return JSONResponse(
-                status_code=429,
-                content={"detail": "Too many requests. Please try again later."},
+                status_code=503,
+                content={"detail": "Rate limiter unavailable. Please try again later."},
             )
     return await call_next(request)

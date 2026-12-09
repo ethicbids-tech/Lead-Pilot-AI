@@ -4,8 +4,8 @@
 
 | Suite / Command | Result | Scope & Evidence |
 | --- | --- | --- |
-| `pytest tests/test_phase10_security_hardening.py -v` | **PASS (`4/4`)** | `HttpOnly` cookies + `X-CSRF-Token` `403`/`201`, refresh rotation + replay `401` + logout revocation `401`, multi-instance Redis rate limiting (`429`), Redis-down in-memory fallback (`429`). (`PHASE10_SEC_EXIT=0`) |
-| `pytest tests/ -q --tb=short` | **PASS (`118/118`)** | Full backend suite including auth, RBAC, multi-tenant isolation, invitations (`24/24`), leads/CSV, recovery, AI approval, reporting, and Phase 10 security. (`PYTEST_EXIT=0`) |
+| `pytest tests/test_phase10_security_hardening.py -v` | **PASS (`8/8`)** | `HttpOnly` cookies + `X-CSRF-Token` `403`/`201` across unsafe methods (`POST`/`PATCH`/`DELETE`), cookie attributes & CORS credentials, concurrent refresh replay (`1` `200`, `4` `401`), logout revocation `401`, multi-instance Redis rate limiting (`429`), Redis-down dev fallback (`429`), and production fail-closed (`503`/`401`). (`PHASE11_SEC_EXIT=0`) |
+| `pytest tests/ -q --tb=short` | **PASS (`122/122`)** | Full backend suite including auth, RBAC, multi-tenant isolation, invitations (`24/24`), leads/CSV, recovery, AI approval, reporting, and Phase 10/11 security. (`PYTEST_EXIT=0`) |
 | `python -m alembic heads` | **PASS** | `010 (head)` |
 | `python -m app.scripts.verify_system` | **PASS** | Security/JWT, scoring, bilingual AI checks (`exit 0`) |
 | `python -m pip check` | **PASS** | `No broken requirements found.` (`exit 0`) |

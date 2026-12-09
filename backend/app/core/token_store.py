@@ -1,4 +1,4 @@
-"""Token revocation & refresh-rotation store (Redis-backed with in-memory fallback)."""
+"""Token revocation & atomic refresh-rotation store (Redis-backed with explicit failure policy)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import time
 from typing import Any
 
 from app.core.config import settings
+from app.core.exceptions import AuthenticationError
 
 logger = logging.getLogger("leadpilot.security")
 
@@ -39,6 +40,20 @@ def _prune_expired(now: float) -> None:
         del _revoked_tokens[k]
 
 
+def _handle_redis_error(exc: Exception, operation: str) -> None:
+    global _redis_warned
+    if settings.is_production and settings.REDIS_FAIL_CLOSED_IN_PRODUCTION:
+        logger.error("Production Redis %s failed (fail-closed): %s", operation, type(exc).__name__)
+        raise AuthenticationError("Session security store unavailable")
+    if not _redis_warned:
+        logger.warning(
+            "Redis %s unavailable; using non-distributed in-memory fallback: %s",
+            operation,
+            type(exc).__name__,
+        )
+        _redis_warned = True
+
+
 async def revoke_token(jti: str | None, exp_ts: int | float | None = None) -> None:
     """Mark a JWT ID (`jti`) as revoked until its expiration time."""
     if not jti:
@@ -52,13 +67,33 @@ async def revoke_token(jti: str | None, exp_ts: int | float | None = None) -> No
             await client.setex(f"leadpilot:revoked:{jti}", ttl, "1")
             return
         except Exception as exc:
-            global _redis_warned
-            if not _redis_warned:
-                logger.warning("Redis token revocation fallback to memory: %s", type(exc).__name__)
-                _redis_warned = True
+            _handle_redis_error(exc, "revoke_token")
 
     _prune_expired(now)
     _revoked_tokens[jti] = now + ttl
+
+
+async def consume_refresh_token(jti: str | None, exp_ts: int | float | None = None) -> bool:
+    """Atomically consume a refresh token `jti` (returns True once, False on replay/revocation)."""
+    if not jti:
+        return False
+    now = time.time()
+    ttl = max(int((exp_ts or (now + 86400 * 7)) - now), 60)
+
+    client = _get_redis_client()
+    if client is not None:
+        try:
+            acquired = await client.set(f"leadpilot:revoked:{jti}", "1", ex=ttl, nx=True)
+            return bool(acquired)
+        except Exception as exc:
+            _handle_redis_error(exc, "consume_refresh_token")
+
+    # Single-event-loop atomic check-and-set (no await between check and write)
+    _prune_expired(now)
+    if jti in _revoked_tokens:
+        return False
+    _revoked_tokens[jti] = now + ttl
+    return True
 
 
 async def is_token_revoked(jti: str | None) -> bool:
@@ -69,10 +104,9 @@ async def is_token_revoked(jti: str | None) -> bool:
     if client is not None:
         try:
             val = await client.get(f"leadpilot:revoked:{jti}")
-            if val is not None:
-                return True
-        except Exception:
-            pass
+            return val is not None
+        except Exception as exc:
+            _handle_redis_error(exc, "is_token_revoked")
 
     now = time.time()
     _prune_expired(now)

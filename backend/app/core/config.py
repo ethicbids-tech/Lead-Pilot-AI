@@ -44,6 +44,7 @@ class Settings(BaseSettings):
 
     # Distributed Rate Limiting / Token Revocation
     REDIS_URL: str = ""
+    REDIS_FAIL_CLOSED_IN_PRODUCTION: bool = True
 
     # Supabase
     SUPABASE_URL: str = ""

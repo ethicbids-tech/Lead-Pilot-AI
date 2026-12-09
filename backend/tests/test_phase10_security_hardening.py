@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 import uuid
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
+from app.core.config import settings
 from app.core.rate_limit import (
     RATE_LIMIT_MAX,
     reset_rate_limits,
@@ -29,6 +31,18 @@ class _SharedFakeRedis:
 
     async def setex(self, key: str, ttl: int, value: str) -> bool:
         self.kv[key] = (value, time.time() + ttl)
+        return True
+
+    async def set(self, key: str, value: str, ex: int | None = None, nx: bool = False) -> bool | None:
+        now = time.time()
+        entry = self.kv.get(key)
+        if entry and entry[1] <= now:
+            del self.kv[key]
+            entry = None
+        if nx and entry is not None:
+            return None
+        ttl = ex if ex is not None else 3600
+        self.kv[key] = (value, now + ttl)
         return True
 
     async def get(self, key: str) -> str | None:
@@ -96,6 +110,9 @@ class _FakePipeline:
 
 class _FailingRedis:
     async def setex(self, *args, **kwargs):
+        raise ConnectionError("Redis unavailable")
+
+    async def set(self, *args, **kwargs):
         raise ConnectionError("Redis unavailable")
 
     async def get(self, *args, **kwargs):
@@ -296,3 +313,151 @@ async def test_04_rate_limiter_graceful_in_memory_fallback_when_redis_down() -> 
     finally:
         set_rate_limit_redis_client(None)
         reset_rate_limits()
+
+
+@pytest.mark.asyncio
+async def test_05_concurrent_refresh_token_replay_only_one_succeeds(async_client: AsyncClient) -> None:
+    reset_revoked_tokens()
+    shared_redis = _SharedFakeRedis()
+    set_revocation_redis_client(shared_redis)
+    try:
+        email = f"race-{uuid.uuid4().hex[:8]}@example.edu"
+        reg = await async_client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": email,
+                "password": "StrongPassword@123",
+                "full_name": "Race User",
+                "organisation_name": "Race Academy",
+            },
+        )
+        assert reg.status_code == 201
+        refresh_tok = reg.json()["refresh_token"]
+
+        responses = await asyncio.gather(
+            *[
+                async_client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_tok})
+                for _ in range(5)
+            ]
+        )
+        statuses = sorted(r.status_code for r in responses)
+        assert statuses == [200, 401, 401, 401, 401], f"Unexpected concurrent statuses: {statuses}"
+    finally:
+        set_revocation_redis_client(None)
+        reset_revoked_tokens()
+
+
+@pytest.mark.asyncio
+async def test_06_csrf_enforced_for_all_unsafe_http_methods(async_client: AsyncClient) -> None:
+    email = f"methods-{uuid.uuid4().hex[:8]}@example.edu"
+    reg = await async_client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": email,
+            "password": "StrongPassword@123",
+            "full_name": "Methods User",
+            "organisation_name": "Methods Academy",
+        },
+    )
+    assert reg.status_code == 201
+    access_cookie = reg.cookies.get("leadpilot_access_token")
+    csrf_cookie = reg.cookies.get("leadpilot_csrf_token")
+    fake_id = str(uuid.uuid4())
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        cookies={
+            "leadpilot_access_token": access_cookie,
+            "leadpilot_csrf_token": csrf_cookie,
+        },
+    ) as client:
+        for method, path in (
+            ("POST", "/api/v1/leads"),
+            ("PATCH", f"/api/v1/leads/{fake_id}"),
+            ("DELETE", f"/api/v1/leads/{fake_id}"),
+        ):
+            r = await client.request(method, path)
+            assert r.status_code == 403, f"{method} {path} without CSRF returned {r.status_code}"
+        put_resp = await client.request("PUT", f"/api/v1/leads/{fake_id}")
+        assert put_resp.status_code == 405
+
+
+@pytest.mark.asyncio
+async def test_07_cookie_attributes_and_cors_credentials(async_client: AsyncClient) -> None:
+    orig_env = settings.ENVIRONMENT
+    settings.ENVIRONMENT = "staging"
+    try:
+        email = f"attrs-{uuid.uuid4().hex[:8]}@example.edu"
+        reg = await async_client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": email,
+                "password": "StrongPassword@123",
+                "full_name": "Attrs User",
+                "organisation_name": "Attrs Academy",
+            },
+            headers={"Origin": "http://localhost:3000"},
+        )
+        assert reg.status_code == 201
+        assert reg.headers.get("access-control-allow-origin") == "http://localhost:3000"
+        assert reg.headers.get("access-control-allow-credentials") == "true"
+
+        cookies_raw = "\n".join(reg.headers.get_list("set-cookie")).lower()
+        assert "httponly" in cookies_raw
+        assert "secure" in cookies_raw
+        assert "samesite=lax" in cookies_raw
+        assert "path=/api/v1/auth" in cookies_raw
+    finally:
+        settings.ENVIRONMENT = orig_env
+
+
+@pytest.mark.asyncio
+async def test_08_production_redis_fail_closed_policy(async_client: AsyncClient) -> None:
+    orig_env = settings.ENVIRONMENT
+    orig_policy = settings.REDIS_FAIL_CLOSED_IN_PRODUCTION
+    reset_rate_limits()
+    reset_revoked_tokens()
+    # Register a valid refresh token before simulating production Redis outage
+    reg = await async_client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": f"prod-fail-{uuid.uuid4().hex[:8]}@example.edu",
+            "password": "StrongPassword@123",
+            "full_name": "Prod Fail User",
+            "organisation_name": "Prod Fail Academy",
+        },
+    )
+    assert reg.status_code == 201
+    valid_refresh = reg.json()["refresh_token"]
+
+    set_rate_limit_redis_client(_FailingRedis())
+    set_revocation_redis_client(_FailingRedis())
+    settings.ENVIRONMENT = "production"
+    settings.REDIS_FAIL_CLOSED_IN_PRODUCTION = True
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app, client=("203.0.113.200", 12345)),
+            base_url="http://prod-instance",
+        ) as prod_client:
+            # Rate limiter must fail-closed with 503 when Redis is down in production
+            rl_resp = await prod_client.post(
+                "/api/v1/auth/login",
+                json={"email": "nobody@example.edu", "password": "wrong-password"},
+            )
+            assert rl_resp.status_code == 503
+
+        # Isolate token revocation store fail-closed (401) when Redis is down in production
+        set_rate_limit_redis_client(None)
+        refresh_resp = await async_client.post(
+            "/api/v1/auth/refresh",
+            json={"refresh_token": valid_refresh},
+        )
+        assert refresh_resp.status_code == 401
+    finally:
+        settings.ENVIRONMENT = orig_env
+        settings.REDIS_FAIL_CLOSED_IN_PRODUCTION = orig_policy
+        set_rate_limit_redis_client(None)
+        set_revocation_redis_client(None)
+        reset_rate_limits()
+        reset_revoked_tokens()

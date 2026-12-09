@@ -17,7 +17,7 @@ from app.core.exceptions import (
     NotFoundError,
 )
 from app.core.security import verify_token
-from app.core.token_store import is_token_revoked, revoke_token
+from app.core.token_store import consume_refresh_token, revoke_token
 from app.models.membership import Membership
 from app.schemas.auth import (
     LoginRequest,
@@ -204,7 +204,7 @@ async def refresh(
             raise HTTPException(status_code=401, detail="Invalid refresh token")
 
         old_jti = claims.get("jti")
-        if await is_token_revoked(old_jti):
+        if not await consume_refresh_token(old_jti, claims.get("exp")):
             raise HTTPException(status_code=401, detail="Refresh token has been revoked")
 
         user = await auth_service.get_user_by_id(claims["sub"])
@@ -222,8 +222,6 @@ async def refresh(
         org_id = str(membership.organisation_id) if membership else ""
         role = membership.role if membership else "viewer"
 
-        # Rotate: revoke consumed refresh token before issuing a new pair
-        await revoke_token(old_jti, claims.get("exp"))
         await db.commit()
         tokens = auth_service.create_tokens(user=user, organisation_id=org_id, role=role)
         _set_auth_cookies(response, request, tokens)
