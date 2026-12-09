@@ -57,3 +57,162 @@ jobs:
         env:
           NEXT_PUBLIC_API_URL: http://localhost:8000
         run: npm run build
+
+  docker-pg16-acceptance:
+    name: Docker Build & PostgreSQL 16 Runtime Acceptance
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: leadpilot
+          POSTGRES_PASSWORD: leadpilot_ci_password
+          POSTGRES_DB: leadpilot_acceptance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U leadpilot -d leadpilot_acceptance"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+
+      - name: Install backend dependencies for migration & seed checks
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build backend Docker image (production stage, no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          target: production
+          load: true
+          push: false
+          tags: leadpilot-backend:ci
+
+      - name: Inspect Docker image layers, non-root user & secrets hygiene
+        run: |
+          echo "Image ID: $(docker image inspect leadpilot-backend:ci --format '{{.Id}}')"
+          USER_CFG=$(docker image inspect leadpilot-backend:ci --format '{{.Config.User}}')
+          PORTS_CFG=$(docker image inspect leadpilot-backend:ci --format '{{.Config.ExposedPorts}}')
+          echo "Configured User=${USER_CFG} ExposedPorts=${PORTS_CFG}"
+          test "${USER_CFG}" = "appuser"
+          docker history --no-trunc leadpilot-backend:ci
+          EMBEDDED=$(docker run --rm --entrypoint sh leadpilot-backend:ci -c "find /app -maxdepth 4 \( -name '.env*' -o -name '*.pem' -o -name '*.key' -o -name '*.db' -o -name '*.sqlite*' \)")
+          echo "Embedded sensitive/db files: '${EMBEDDED}'"
+          test -z "${EMBEDDED}"
+          RUNTIME_ID=$(docker run --rm --entrypoint id leadpilot-backend:ci)
+          echo "Container id: ${RUNTIME_ID}"
+          echo "${RUNTIME_ID}" | grep -q "uid=1001(appuser)"
+
+      - name: Run Alembic migrations (001-010) & verify PostgreSQL 16 schema
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql+asyncpg://leadpilot:leadpilot_ci_password@127.0.0.1:5432/leadpilot_acceptance
+          DATABASE_URL_SYNC: postgresql://leadpilot:leadpilot_ci_password@127.0.0.1:5432/leadpilot_acceptance
+        run: |
+          python -m alembic upgrade head
+          CURRENT_REV=$(python -m alembic current)
+          echo "Alembic current: ${CURRENT_REV}"
+          echo "${CURRENT_REV}" | grep -q "010 (head)"
+          python -c "
+          import os
+          from sqlalchemy import create_engine, inspect
+          engine = create_engine(os.environ['DATABASE_URL_SYNC'])
+          insp = inspect(engine)
+          tables = sorted(insp.get_table_names())
+          expected = [
+              'activities', 'ai_generations', 'alembic_version', 'audit_logs',
+              'communication_templates', 'followup_tasks', 'leads', 'memberships',
+              'notifications', 'organisation_invites', 'organisations', 'users',
+          ]
+          assert tables == expected, f'Expected {expected}, got {tables}'
+          fks = {t: insp.get_foreign_keys(t) for t in tables}
+          idxs = {t: insp.get_indexes(t) for t in tables}
+          uqs = {t: insp.get_unique_constraints(t) for t in tables}
+          assert len(fks['leads']) >= 1 and len(fks['organisation_invites']) >= 2
+          assert any(i['name'] == 'ix_organisation_invites_email' for i in idxs['organisation_invites'])
+          assert len(uqs['organisation_invites']) >= 1 and len(uqs['organisations']) >= 1
+          print(f'Verified {len(tables)} tables, foreign keys, unique constraints, and indexes on PostgreSQL 16.')
+          "
+
+      - name: Start backend Docker container & verify /health and /ready
+        run: |
+          EPHEMERAL_SECRET=$(openssl rand -hex 32)
+          echo "::add-mask::${EPHEMERAL_SECRET}"
+          echo "CI_SECRET=${EPHEMERAL_SECRET}" >> $GITHUB_ENV
+          docker run -d \
+            --name leadpilot-backend-ci \
+            -p 127.0.0.1:8000:8000 \
+            --add-host=host.docker.internal:host-gateway \
+            -e PORT=8000 \
+            -e ENVIRONMENT=staging \
+            -e SECRET_KEY="${EPHEMERAL_SECRET}" \
+            -e DATABASE_URL="postgresql+asyncpg://leadpilot:leadpilot_ci_password@host.docker.internal:5432/leadpilot_acceptance" \
+            -e CORS_ORIGINS="http://localhost:3000" \
+            -e AI_PROVIDER=mock \
+            -e EMAIL_PROVIDER=console \
+            leadpilot-backend:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/health >/tmp/health.json 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          echo "/health: $(cat /tmp/health.json)"
+          grep -q '"status":"ok"' /tmp/health.json
+          curl -fsS http://127.0.0.1:8000/ready >/tmp/ready.json
+          echo "/ready: $(cat /tmp/ready.json)"
+          grep -q '"database":"connected"' /tmp/ready.json
+          docker exec leadpilot-backend-ci id | grep -q "uid=1001(appuser)"
+
+      - name: Run PostgreSQL 16 runtime acceptance & idempotent demo seed
+        run: |
+          python scripts/ci_pg_runtime_acceptance.py
+
+      - name: Verify idempotent demo seed on PostgreSQL 16
+        working-directory: backend
+        env:
+          ENVIRONMENT: staging
+          SECRET_KEY: ${{ env.CI_SECRET }}
+          DATABASE_URL: postgresql+asyncpg://leadpilot:leadpilot_ci_password@127.0.0.1:5432/leadpilot_acceptance
+          DATABASE_URL_SYNC: postgresql://leadpilot:leadpilot_ci_password@127.0.0.1:5432/leadpilot_acceptance
+        run: |
+          python -m app.scripts.seed_demo
+          python -m app.scripts.seed_demo
+
+      - name: Verify container restart, graceful shutdown & log hygiene
+        run: |
+          docker restart leadpilot-backend-ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/ready >/tmp/ready_restart.json 2>/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          grep -q '"database":"connected"' /tmp/ready_restart.json
+          docker stop leadpilot-backend-ci
+          docker logs leadpilot-backend-ci > /tmp/container.log 2>&1
+          cat /tmp/container.log
+          grep -q "LeadPilot AI shutting down" /tmp/container.log
+          ! grep -q "leadpilot_ci_password" /tmp/container.log
+          ! grep -q "${CI_SECRET}" /tmp/container.log
+
+      - name: Dump container logs on failure
+        if: failure()
+        run: docker logs leadpilot-backend-ci || true
+
+      - name: Cleanup container
+        if: always()
+        run: docker rm -f leadpilot-backend-ci || true

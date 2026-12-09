@@ -31,8 +31,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 FROM base AS builder
 
 COPY requirements.txt .
-RUN pip install --upgrade pip && \
-    pip install --prefix=/install -r requirements.txt
+RUN pip install --default-timeout=120 --retries 10 --upgrade pip && \
+    pip install --default-timeout=120 --retries 10 --prefix=/install -r requirements.txt
 
 # -----------------------------------------------------------------------------
 # Stage 3: development — includes dev reload
@@ -67,4 +67,4 @@ USER appuser
 
 EXPOSE 8000
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers ${WEB_CONCURRENCY:-1}"]
