@@ -1,12 +1,12 @@
 services:
   - type: web
-    name: leadpilot-ai-backend
+    name: leadpilot-ai-staging-backend
     runtime: docker
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
-    dockerCommand: ""
-    plan: starter
+    plan: free
     region: singapore
+    autoDeploy: false
     healthCheckPath: /health
     envVars:
       - key: ENVIRONMENT
@@ -15,6 +15,12 @@ services:
         sync: false
       - key: DATABASE_URL_SYNC
         sync: false
+      - key: DB_POOL_SIZE
+        value: "5"
+      - key: DB_MAX_OVERFLOW
+        value: "10"
+      - key: DB_SSL_REQUIRE
+        value: "true"
       - key: SECRET_KEY
         generateValue: true
       - key: CORS_ORIGINS
@@ -22,16 +28,10 @@ services:
       - key: FRONTEND_URL
         sync: false
       - key: EMAIL_PROVIDER
-        value: smtp
-      - key: SMTP_HOST
+        value: resend
+      - key: RESEND_API_KEY
         sync: false
-      - key: SMTP_PORT
-        value: "587"
-      - key: SMTP_USERNAME
-        sync: false
-      - key: SMTP_PASSWORD
-        sync: false
-      - key: SMTP_FROM_ADDRESS
+      - key: RESEND_FROM_ADDRESS
         sync: false
       - key: AI_PROVIDER
         value: mock

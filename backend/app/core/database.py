@@ -1,21 +1,30 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
+from typing import Any
 
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy import create_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import settings
 
-# Async engine (asyncpg)
+_async_connect_args: dict[str, Any] = {}
+if settings.async_database_url.startswith("postgresql+asyncpg"):
+    if settings.async_ssl_required:
+        _async_connect_args["ssl"] = "require"
+    if settings.DB_STATEMENT_CACHE_SIZE is not None:
+        _async_connect_args["statement_cache_size"] = settings.DB_STATEMENT_CACHE_SIZE
+
+# Async engine (asyncpg) — pool sized for Supabase Session Pooler limits
 async_engine = create_async_engine(
-    settings.DATABASE_URL,
+    settings.async_database_url,
     echo=settings.ENVIRONMENT == "development",
     pool_pre_ping=True,
-    pool_size=10,
-    max_overflow=20,
+    pool_size=settings.DB_POOL_SIZE,
+    max_overflow=settings.DB_MAX_OVERFLOW,
     pool_timeout=30,
     pool_recycle=1800,
+    connect_args=_async_connect_args,
 )
 
 AsyncSessionLocal = async_sessionmaker(
@@ -26,9 +35,9 @@ AsyncSessionLocal = async_sessionmaker(
     autocommit=False,
 )
 
-# Sync engine for Alembic
+# Sync engine for Alembic (direct connection)
 sync_engine = create_engine(
-    settings.DATABASE_URL_SYNC,
+    settings.sync_database_url,
     pool_pre_ping=True,
     pool_timeout=30,
     pool_recycle=1800,

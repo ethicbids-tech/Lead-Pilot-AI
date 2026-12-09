@@ -13,6 +13,8 @@ from app.core.exceptions import (
     TenantIsolationError,
     ValidationError,
 )
+from app.models.activity import Activity
+from app.models.lead import Lead
 from app.schemas.activity import ActivityCreate, ActivityResponse
 from app.schemas.lead import (
     CSVImportResult,
@@ -36,7 +38,7 @@ async def create_lead(
     current_user: Annotated[CurrentUser, Depends(require_role("super_admin", "owner", "admission_manager", "counsellor"))],
     db: Annotated[AsyncSession, Depends(get_db)],
     allow_duplicate: bool = Query(False, description="Allow creating despite duplicate detection"),
-):
+) -> Lead:
     svc = LeadService(db)
     try:
         lead = await svc.create_lead(
@@ -65,7 +67,7 @@ async def list_leads(
     course: str | None = Query(None, description="Filter by course of interest"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-):
+) -> LeadListResponse:
     svc = LeadService(db)
     items, total = await svc.list_leads(
         organisation_id=uuid.UUID(current_user.organisation_id),
@@ -94,7 +96,7 @@ async def check_duplicate_lead(
     body: LeadDuplicateCheckRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> LeadDuplicateCheckResponse:
     svc = LeadService(db)
     return await svc.detect_duplicates(
         organisation_id=uuid.UUID(current_user.organisation_id),
@@ -108,7 +110,7 @@ async def get_lead(
     lead_id: uuid.UUID,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> Lead:
     svc = LeadService(db)
     try:
         lead = await svc.get_lead(
@@ -130,7 +132,7 @@ async def update_lead(
     body: LeadUpdate,
     current_user: Annotated[CurrentUser, Depends(require_role("super_admin", "owner", "admission_manager", "counsellor"))],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> Lead:
     svc = LeadService(db)
     try:
         lead = await svc.update_lead(
@@ -153,7 +155,7 @@ async def assign_lead(
     body: LeadAssignRequest,
     current_user: Annotated[CurrentUser, Depends(require_role("super_admin", "owner", "admission_manager"))],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> Lead:
     svc = LeadService(db)
     try:
         lead = await svc.assign_lead(
@@ -175,7 +177,7 @@ async def delete_lead(
     lead_id: uuid.UUID,
     current_user: Annotated[CurrentUser, Depends(require_role("super_admin", "owner", "admission_manager"))],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> None:
     svc = LeadService(db)
     try:
         await svc.delete_lead(
@@ -196,11 +198,19 @@ async def import_csv_leads(
     file: UploadFile = File(...),
     skip_duplicates: bool = Form(True),
     default_course: str | None = Form(None),
-):
-    if not file.filename.endswith(".csv"):
+) -> CSVImportResult:
+    if not file.filename or not file.filename.lower().endswith(".csv"):
         raise HTTPException(status_code=400, detail="Only .csv files are supported")
 
-    content_bytes = await file.read()
+    max_csv_bytes = 5 * 1024 * 1024  # 5 MB
+    content_bytes = await file.read(max_csv_bytes + 1)
+    if len(content_bytes) > max_csv_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="CSV file exceeds maximum allowed size of 5 MB",
+        )
+    if not content_bytes.strip():
+        raise HTTPException(status_code=400, detail="CSV file is empty")
     try:
         csv_text = content_bytes.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -226,7 +236,7 @@ async def get_lead_activities(
     lead_id: uuid.UUID,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> list[Activity]:
     svc = LeadService(db)
     try:
         lead = await svc.get_lead(
@@ -246,7 +256,7 @@ async def create_lead_activity(
     body: ActivityCreate,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> Activity:
     from datetime import datetime, timezone
     from app.services.activity_service import ActivityService
     from app.services.lead_scoring_service import LeadScoringService

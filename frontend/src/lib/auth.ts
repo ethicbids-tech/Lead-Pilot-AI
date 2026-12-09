@@ -14,8 +14,9 @@ export const ROLE_DISPLAY_NAMES: Record<Role, string> = {
 }
 
 export function storeTokens(accessToken: string, refreshToken: string): void {
-  Cookies.set(ACCESS_TOKEN_KEY, accessToken, { secure: false, sameSite: 'lax', expires: 1 })
-  Cookies.set(REFRESH_TOKEN_KEY, refreshToken, { secure: false, sameSite: 'lax', expires: 7 })
+  const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:'
+  Cookies.set(ACCESS_TOKEN_KEY, accessToken, { secure: isHttps, sameSite: 'lax', expires: 1 })
+  Cookies.set(REFRESH_TOKEN_KEY, refreshToken, { secure: isHttps, sameSite: 'lax', expires: 7 })
   if (typeof window !== 'undefined') {
     localStorage.setItem(ACCESS_TOKEN_KEY, accessToken)
     localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken)

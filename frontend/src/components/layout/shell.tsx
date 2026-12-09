@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { Sidebar } from './sidebar'
 import { Header } from './header'
@@ -32,8 +32,12 @@ interface ShellProps {
 export function Shell({ children }: ShellProps) {
   const pathname = usePathname()
   const router = useRouter()
-  const user = getCurrentUser()
+  const [user, setUser] = useState<ReturnType<typeof getCurrentUser>>(null)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+
+  useEffect(() => {
+    setUser(getCurrentUser())
+  }, [pathname])
 
   const handleSignOut = () => {
     clearTokens()

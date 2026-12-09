@@ -26,6 +26,8 @@ async def lifespan(app: FastAPI):
         if "*" in settings.cors_origins_list:
             logger.warning("SECURITY WARNING: Wildcard CORS origin detected in production environment")
     yield
+    from app.core.database import async_engine
+    await async_engine.dispose()
     logger.info("LeadPilot AI shutting down", extra={"request_id": "shutdown"})
 
 
@@ -37,16 +39,6 @@ app = FastAPI(
     redoc_url=None if settings.is_production else "/redoc",
     openapi_url=None if settings.is_production else "/openapi.json",
 )
-
-# CORS
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins_list,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
 
 @app.middleware("http")
 async def security_headers_middleware(request: Request, call_next):
@@ -73,6 +65,16 @@ async def request_id_middleware(request: Request, call_next):
 @app.middleware("http")
 async def rate_limit_middleware(request: Request, call_next):
     return await auth_rate_limit_middleware(request, call_next)
+
+
+# CORS (added after @app.middleware decorators so it wraps outermost, including 429/error responses)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 # Exception handlers

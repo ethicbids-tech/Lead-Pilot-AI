@@ -313,3 +313,34 @@ async def test_activity_timeline_recorded(async_client: AsyncClient):
     activity_types = [a["activity_type"] for a in activities]
     assert "lead_created" in activity_types
     assert "lead_updated" in activity_types
+
+
+@pytest.mark.asyncio
+async def test_csv_import_validation_and_size_limit(async_client: AsyncClient) -> None:
+    tokens = await register_org(async_client, "csv_limit@example.com", "Limit Academy")
+    headers = auth_headers(tokens)
+
+    # Reject non-.csv extension
+    bad_ext = await async_client.post(
+        "/api/v1/leads/import-csv",
+        files={"file": ("students.txt", b"name,phone\nA,9876543210", "text/plain")},
+        headers=headers,
+    )
+    assert bad_ext.status_code == 400
+
+    # Reject empty CSV
+    empty_csv = await async_client.post(
+        "/api/v1/leads/import-csv",
+        files={"file": ("empty.csv", b"   \n", "text/csv")},
+        headers=headers,
+    )
+    assert empty_csv.status_code == 400
+
+    # Reject oversized CSV (> 5 MB)
+    oversized = b"name,phone\n" + (b"Student,9876543210\n" * 300000)
+    too_big = await async_client.post(
+        "/api/v1/leads/import-csv",
+        files={"file": ("huge.csv", oversized, "text/csv")},
+        headers=headers,
+    )
+    assert too_big.status_code == 413

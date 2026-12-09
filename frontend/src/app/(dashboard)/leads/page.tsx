@@ -670,7 +670,7 @@ export default function LeadsPage() {
                   <p className="text-sm font-medium text-slate-300 mb-1">
                     {csvFile ? csvFile.name : 'Choose a CSV file to upload'}
                   </p>
-                  <p className="text-xs text-slate-500 mb-4">UTF-8 .csv files up to 10MB</p>
+                  <p className="text-xs text-slate-500 mb-4">UTF-8 .csv files up to 5MB</p>
                   <input
                     type="file"
                     accept=".csv"

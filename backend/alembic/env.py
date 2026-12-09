@@ -13,18 +13,13 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from app.core.config import settings
 
 # Import all models so Alembic can detect them
-from app.models.base import Base
-from app.models.organisation import Organisation
-from app.models.user import User
-from app.models.membership import Membership
-from app.models.organisation_invite import OrganisationInvite
-from app.models.audit_log import AuditLog
+from app.models import Base  # noqa: F401
 
 # this is the Alembic Config object
 config = context.config
 
-# Override sqlalchemy.url from env
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL_SYNC)
+# Override sqlalchemy.url from env (normalized for psycopg2 direct connection)
+config.set_main_option("sqlalchemy.url", settings.sync_database_url)
 
 # Interpret the config file for Python logging.
 if config.config_file_name is not None:
