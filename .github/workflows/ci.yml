@@ -108,8 +108,70 @@ jobs:
           PORTS_CFG=$(docker image inspect leadpilot-backend:ci --format '{{.Config.ExposedPorts}}')
           echo "Configured User=${USER_CFG} ExposedPorts=${PORTS_CFG}"
           test "${USER_CFG}" = "appuser"
-          docker history --no-trunc leadpilot-backend:ci
-          EMBEDDED=$(docker run --rm --entrypoint sh leadpilot-backend:ci -c "find /app -maxdepth 4 \( -name '.env*' -o -name '*.pem' -o -name '*.key' -o -name '*.db' -o -name '*.sqlite*' \)")
+
+          docker history --no-trunc leadpilot-backend:ci > /tmp/image_history.txt
+          docker image inspect leadpilot-backend:ci --format '{{json .Config.Env}}' > /tmp/image_env.txt
+          ! grep -Eiq '(SECRET_KEY=|RESEND_API_KEY=|POSTGRES_PASSWORD=|leadpilot_ci_password|BEGIN PRIVATE KEY)' /tmp/image_history.txt /tmp/image_env.txt
+
+          python - <<'PY'
+          import io
+          import json
+          import re
+          import subprocess
+          import sys
+          import tarfile
+
+          proc = subprocess.run(
+              ["docker", "save", "leadpilot-backend:ci"],
+              capture_output=True,
+              check=True,
+          )
+          outer = tarfile.open(fileobj=io.BytesIO(proc.stdout), mode="r:*")
+          manifest_member = outer.getmember("manifest.json")
+          manifest = json.loads(outer.extractfile(manifest_member).read().decode("utf-8"))
+          layers = manifest[0]["Layers"]
+          assert len(layers) > 0, "No image layers found in docker save archive"
+
+          forbidden_names = re.compile(
+              r"(^|/)(\.env($|\.(?!.*\.example$).*)|.*\.(pem|key|p12|pfx|db|sqlite|sqlite3))$",
+              re.IGNORECASE,
+          )
+          secret_patterns = [
+              ("private_key_header", re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
+              ("ci_db_password", re.compile(rb"leadpilot_ci_password")),
+              ("resend_api_key", re.compile(rb"RESEND_API_KEY\s*=\s*re_[A-Za-z0-9_]+")),
+              ("hardcoded_secret_key", re.compile(rb"(?m)^SECRET_KEY\s*=\s*\S+")),
+          ]
+
+          findings = []
+          scanned_layers = 0
+          scanned_files = 0
+          for idx, layer_path in enumerate(layers):
+              layer_f = outer.extractfile(layer_path)
+              assert layer_f is not None, f"Missing layer blob: {layer_path}"
+              with tarfile.open(fileobj=layer_f, mode="r:*") as layer_tar:
+                  scanned_layers += 1
+                  for member in layer_tar.getmembers():
+                      name = member.name.lstrip("./")
+                      if forbidden_names.search(name):
+                          findings.append(f"layer[{idx}] forbidden filename: {name}")
+                      if member.isfile() and member.size > 0 and member.size <= 5 * 1024 * 1024:
+                          if name.startswith(("app/", "root/", "tmp/", "etc/")) and not name.startswith("etc/ssl/"):
+                              data = layer_tar.extractfile(member).read()
+                              scanned_files += 1
+                              for label, pat in secret_patterns:
+                                  if pat.search(data):
+                                      findings.append(f"layer[{idx}] {label} in {name}")
+
+          assert scanned_layers == len(layers), "Failed to scan all image layers"
+          if findings:
+              for f in findings:
+                  print(f"SECRET_SCAN_VIOLATION: {f}", file=sys.stderr)
+              sys.exit(1)
+          print(f"Layer scan passed: {scanned_layers} layers, {scanned_files} scoped files checked.")
+          PY
+
+          EMBEDDED=$(docker run --rm --entrypoint sh leadpilot-backend:ci -c "set -e; test -d /app && test -r /app && test -d /tmp && test -r /tmp; find /app /tmp -maxdepth 4 \( -name '.env*' -o -name '*.pem' -o -name '*.key' -o -name '*.p12' -o -name '*.pfx' -o -name '*.db' -o -name '*.sqlite*' \)")
           echo "Embedded sensitive/db files: '${EMBEDDED}'"
           test -z "${EMBEDDED}"
           RUNTIME_ID=$(docker run --rm --entrypoint id leadpilot-backend:ci)
@@ -154,12 +216,11 @@ jobs:
           echo "CI_SECRET=${EPHEMERAL_SECRET}" >> $GITHUB_ENV
           docker run -d \
             --name leadpilot-backend-ci \
-            -p 127.0.0.1:8000:8000 \
-            --add-host=host.docker.internal:host-gateway \
+            --network=host \
             -e PORT=8000 \
             -e ENVIRONMENT=staging \
             -e SECRET_KEY="${EPHEMERAL_SECRET}" \
-            -e DATABASE_URL="postgresql+asyncpg://leadpilot:leadpilot_ci_password@host.docker.internal:5432/leadpilot_acceptance" \
+            -e DATABASE_URL="postgresql+asyncpg://leadpilot:leadpilot_ci_password@127.0.0.1:5432/leadpilot_acceptance" \
             -e CORS_ORIGINS="http://localhost:3000" \
             -e AI_PROVIDER=mock \
             -e EMAIL_PROVIDER=console \
