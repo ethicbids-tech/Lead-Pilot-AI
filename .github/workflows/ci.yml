@@ -113,67 +113,8 @@ jobs:
           docker image inspect leadpilot-backend:ci --format '{{json .Config.Env}}' > /tmp/image_env.txt
           ! grep -Eiq '(SECRET_KEY=|RESEND_API_KEY=|POSTGRES_PASSWORD=|leadpilot_ci_password|BEGIN PRIVATE KEY)' /tmp/image_history.txt /tmp/image_env.txt
 
-          python - <<'PY'
-          import io
-          import json
-          import re
-          import subprocess
-          import sys
-          import tarfile
-
-          proc = subprocess.run(
-              ["docker", "save", "leadpilot-backend:ci"],
-              capture_output=True,
-              check=True,
-          )
-          outer = tarfile.open(fileobj=io.BytesIO(proc.stdout), mode="r:*")
-          manifest_member = outer.getmember("manifest.json")
-          manifest = json.loads(outer.extractfile(manifest_member).read().decode("utf-8"))
-          layers = manifest[0]["Layers"]
-          assert len(layers) > 0, "No image layers found in docker save archive"
-
-          forbidden_names = re.compile(
-              r"(^|/)(\.env($|\.(?!.*\.example$).*)|.*\.(pem|key|p12|pfx|db|sqlite|sqlite3))$",
-              re.IGNORECASE,
-          )
-          secret_patterns = [
-              ("private_key_header", re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----")),
-              ("ci_db_password", re.compile(rb"leadpilot_ci_password")),
-              ("resend_api_key", re.compile(rb"RESEND_API_KEY\s*=\s*re_[A-Za-z0-9_]+")),
-              ("hardcoded_secret_key", re.compile(rb"(?m)^SECRET_KEY\s*=\s*\S+")),
-          ]
-
-          scoped_dirs = ("app/", "root/", "tmp/", "etc/")
-          public_cert_paths = ("etc/ssl/certs/", "etc/ca-certificates/", "usr/share/ca-certificates/")
-          findings = []
-          scanned_layers = 0
-          scanned_files = 0
-          for idx, layer_path in enumerate(layers):
-              layer_f = outer.extractfile(layer_path)
-              assert layer_f is not None, f"Missing layer blob: {layer_path}"
-              with tarfile.open(fileobj=layer_f, mode="r:*") as layer_tar:
-                  scanned_layers += 1
-                  for member in layer_tar.getmembers():
-                      name = member.name.lstrip("./")
-                      if name.startswith(public_cert_paths) or name.endswith("/certifi/cacert.pem"):
-                          continue
-                      if name.startswith(scoped_dirs) and forbidden_names.search(name):
-                          findings.append(f"layer[{idx}] forbidden filename: {name}")
-                      if member.isfile() and member.size > 0 and member.size <= 5 * 1024 * 1024:
-                          if name.startswith(scoped_dirs) and not name.startswith("etc/ssl/"):
-                              data = layer_tar.extractfile(member).read()
-                              scanned_files += 1
-                              for label, pat in secret_patterns:
-                                  if pat.search(data):
-                                      findings.append(f"layer[{idx}] {label} in {name}")
-
-          assert scanned_layers == len(layers), "Failed to scan all image layers"
-          if findings:
-              for f in findings:
-                  print(f"SECRET_SCAN_VIOLATION: {f}", file=sys.stderr)
-              sys.exit(1)
-          print(f"Layer scan passed: {scanned_layers} layers, {scanned_files} scoped files checked.")
-          PY
+          python scripts/test_ci_docker_layer_scan.py
+          python scripts/ci_docker_layer_scan.py leadpilot-backend:ci
 
           EMBEDDED=$(docker run --rm --entrypoint sh leadpilot-backend:ci -c "set -e; test -d /app && test -r /app && test -d /tmp && test -r /tmp; find /app /tmp -maxdepth 4 \( -name '.env*' -o -name '*.pem' -o -name '*.key' -o -name '*.p12' -o -name '*.pfx' -o -name '*.db' -o -name '*.sqlite*' \)")
           echo "Embedded sensitive/db files: '${EMBEDDED}'"
@@ -192,32 +133,34 @@ jobs:
           CURRENT_REV=$(python -m alembic current)
           echo "Alembic current: ${CURRENT_REV}"
           echo "${CURRENT_REV}" | grep -q "010 (head)"
-          python -c "
+          python - <<'PY'
           import os
           from sqlalchemy import create_engine, inspect
-          engine = create_engine(os.environ['DATABASE_URL_SYNC'])
+
+          engine = create_engine(os.environ["DATABASE_URL_SYNC"])
           insp = inspect(engine)
           tables = sorted(insp.get_table_names())
           expected = [
-              'activities', 'ai_generations', 'alembic_version', 'audit_logs',
-              'communication_templates', 'followup_tasks', 'leads', 'memberships',
-              'notifications', 'organisation_invites', 'organisations', 'users',
+              "activities", "ai_generations", "alembic_version", "audit_logs",
+              "communication_templates", "followup_tasks", "leads", "memberships",
+              "notifications", "organisation_invites", "organisations", "users",
           ]
-          assert tables == expected, f'Expected {expected}, got {tables}'
+          assert tables == expected, f"Expected {expected}, got {tables}"
           fks = {t: insp.get_foreign_keys(t) for t in tables}
           idxs = {t: insp.get_indexes(t) for t in tables}
           uqs = {t: insp.get_unique_constraints(t) for t in tables}
-          assert len(fks['leads']) >= 1 and len(fks['organisation_invites']) >= 2
-          assert any(i['name'] == 'ix_organisation_invites_email' for i in idxs['organisation_invites'])
-          assert len(uqs['organisation_invites']) >= 1 and len(uqs['organisations']) >= 1
-          print(f'Verified {len(tables)} tables, foreign keys, unique constraints, and indexes on PostgreSQL 16.')
-          "
+          assert len(fks["leads"]) >= 1 and len(fks["organisation_invites"]) >= 2
+          assert any(i["name"] == "ix_organisation_invites_email" for i in idxs["organisation_invites"])
+          assert len(uqs["organisation_invites"]) >= 1 and len(uqs["organisations"]) >= 1
+          print(f"Verified {len(tables)} tables, foreign keys, unique constraints, and indexes on PostgreSQL 16.")
+          PY
 
       - name: Start backend Docker container & verify /health and /ready
+        id: container
         run: |
           EPHEMERAL_SECRET=$(openssl rand -hex 32)
           echo "::add-mask::${EPHEMERAL_SECRET}"
-          echo "CI_SECRET=${EPHEMERAL_SECRET}" >> $GITHUB_ENV
+          echo "ci_secret=${EPHEMERAL_SECRET}" >> "$GITHUB_OUTPUT"
           docker run -d \
             --name leadpilot-backend-ci \
             --network=host \
@@ -250,7 +193,7 @@ jobs:
         working-directory: backend
         env:
           ENVIRONMENT: staging
-          SECRET_KEY: ${{ env.CI_SECRET }}
+          SECRET_KEY: ${{ steps.container.outputs.ci_secret }}
           DATABASE_URL: postgresql+asyncpg://leadpilot:leadpilot_ci_password@127.0.0.1:5432/leadpilot_acceptance
           DATABASE_URL_SYNC: postgresql://leadpilot:leadpilot_ci_password@127.0.0.1:5432/leadpilot_acceptance
         run: |
@@ -272,7 +215,7 @@ jobs:
           cat /tmp/container.log
           grep -q "LeadPilot AI shutting down" /tmp/container.log
           ! grep -q "leadpilot_ci_password" /tmp/container.log
-          ! grep -q "${CI_SECRET}" /tmp/container.log
+          ! grep -q "${{ steps.container.outputs.ci_secret }}" /tmp/container.log
 
       - name: Dump container logs on failure
         if: failure()
