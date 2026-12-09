@@ -9,6 +9,9 @@
 # next.js
 /.next/
 /out/
+/.open-next/
+/.wrangler/
+/.wrangler-dryrun/
 
 # production
 /build
