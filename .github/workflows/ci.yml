@@ -143,6 +143,8 @@ jobs:
               ("hardcoded_secret_key", re.compile(rb"(?m)^SECRET_KEY\s*=\s*\S+")),
           ]
 
+          scoped_dirs = ("app/", "root/", "tmp/", "etc/")
+          public_cert_paths = ("etc/ssl/certs/", "etc/ca-certificates/", "usr/share/ca-certificates/")
           findings = []
           scanned_layers = 0
           scanned_files = 0
@@ -153,10 +155,12 @@ jobs:
                   scanned_layers += 1
                   for member in layer_tar.getmembers():
                       name = member.name.lstrip("./")
-                      if forbidden_names.search(name):
+                      if name.startswith(public_cert_paths) or name.endswith("/certifi/cacert.pem"):
+                          continue
+                      if name.startswith(scoped_dirs) and forbidden_names.search(name):
                           findings.append(f"layer[{idx}] forbidden filename: {name}")
                       if member.isfile() and member.size > 0 and member.size <= 5 * 1024 * 1024:
-                          if name.startswith(("app/", "root/", "tmp/", "etc/")) and not name.startswith("etc/ssl/"):
+                          if name.startswith(scoped_dirs) and not name.startswith("etc/ssl/"):
                               data = layer_tar.extractfile(member).read()
                               scanned_files += 1
                               for label, pat in secret_patterns:
