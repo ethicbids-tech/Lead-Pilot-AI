@@ -1,17 +1,20 @@
 from __future__ import annotations
 
+import hmac
 import uuid
 from dataclasses import dataclass
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_async_db
 from app.core.exceptions import AuthenticationError
 from app.core.security import verify_token
+from app.core.token_store import is_token_revoked
 from app.models.membership import Membership
 from app.models.user import User
 
@@ -41,18 +44,43 @@ async def get_db() -> AsyncSession:
         yield session
 
 
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
 async def get_current_user(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> CurrentUser:
-    if not credentials:
+    raw_token: str | None = None
+    via_cookie = False
+
+    if credentials and credentials.credentials:
+        raw_token = credentials.credentials
+    else:
+        cookie_token = request.cookies.get(settings.ACCESS_COOKIE_NAME)
+        if cookie_token:
+            raw_token = cookie_token
+            via_cookie = True
+
+    if not raw_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required",
             headers={"WWW-Authenticate": "Bearer"},
         )
+
+    if via_cookie and request.method.upper() in UNSAFE_METHODS:
+        csrf_cookie = request.cookies.get(settings.CSRF_COOKIE_NAME)
+        csrf_header = request.headers.get("X-CSRF-Token")
+        if not csrf_cookie or not csrf_header or not hmac.compare_digest(csrf_cookie, csrf_header):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="CSRF token missing or invalid",
+            )
+
     try:
-        claims = verify_token(credentials.credentials)
+        claims = verify_token(raw_token)
     except AuthenticationError as e:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -64,6 +92,13 @@ async def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid token type",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    if await is_token_revoked(claims.get("jti")):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token has been revoked",
             headers={"WWW-Authenticate": "Bearer"},
         )
 

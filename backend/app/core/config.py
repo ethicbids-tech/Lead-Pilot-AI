@@ -30,11 +30,20 @@ class Settings(BaseSettings):
     DB_SSL_REQUIRE: bool = False
     DB_STATEMENT_CACHE_SIZE: int | None = None
 
-    # JWT
+    # JWT & Cookies
     SECRET_KEY: str = "change-me-in-production"
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
+    ACCESS_COOKIE_NAME: str = "leadpilot_access_token"
+    REFRESH_COOKIE_NAME: str = "leadpilot_refresh_token"
+    CSRF_COOKIE_NAME: str = "leadpilot_csrf_token"
+    COOKIE_DOMAIN: str = ""
+    COOKIE_SAMESITE: str = "lax"
+    COOKIE_SECURE: bool | None = None
+
+    # Distributed Rate Limiting / Token Revocation
+    REDIS_URL: str = ""
 
     # Supabase
     SUPABASE_URL: str = ""

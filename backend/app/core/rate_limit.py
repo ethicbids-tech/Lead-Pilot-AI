@@ -1,20 +1,42 @@
 from __future__ import annotations
 
+import logging
 import time
+import uuid
 from collections import defaultdict
-from typing import Callable
+from typing import Any, Callable
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
 
-# Simple in-memory sliding window rate limiter
-# { ip: [timestamp, ...] }
+logger = logging.getLogger("leadpilot.ratelimit")
+
+# In-memory fallback sliding window: { ip: [timestamp, ...] }
 _request_log: dict[str, list[float]] = defaultdict(list)
+_redis_client: Any = None
+_redis_warned = False
 
 RATE_LIMIT_WINDOW = 60  # seconds
 RATE_LIMIT_MAX = 10  # requests per window
+
+
+def set_rate_limit_redis_client(client: Any) -> None:
+    """Override the async Redis client (used for multi-instance tests or custom pooling)."""
+    global _redis_client
+    _redis_client = client
+
+
+def _get_redis_client() -> Any:
+    global _redis_client
+    if _redis_client is not None:
+        return _redis_client
+    if settings.REDIS_URL:
+        import redis.asyncio as aioredis
+
+        _redis_client = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+    return _redis_client
 
 
 def _clean_window(ip: str, now: float) -> None:
@@ -23,6 +45,7 @@ def _clean_window(ip: str, now: float) -> None:
 
 
 def is_rate_limited(ip: str) -> bool:
+    """Synchronous in-memory rate limit check (kept for fallback & unit helpers)."""
     now = time.time()
     _clean_window(ip, now)
     if len(_request_log[ip]) >= RATE_LIMIT_MAX:
@@ -31,27 +54,56 @@ def is_rate_limited(ip: str) -> bool:
     return False
 
 
+async def is_rate_limited_async(ip: str) -> bool:
+    """Distributed Redis sliding-window rate limit check with safe in-memory fallback."""
+    client = _get_redis_client()
+    if client is not None:
+        now = time.time()
+        cutoff = now - RATE_LIMIT_WINDOW
+        key = f"leadpilot:rl:{ip}"
+        member = f"{now}:{uuid.uuid4().hex[:8]}"
+        try:
+            pipe = client.pipeline()
+            pipe.zremrangebyscore(key, 0, cutoff)
+            pipe.zcard(key)
+            pipe.zadd(key, {member: now})
+            pipe.expire(key, RATE_LIMIT_WINDOW + 5)
+            results = await pipe.execute()
+            current_count = int(results[1])
+            if current_count >= RATE_LIMIT_MAX:
+                await client.zrem(key, member)
+                return True
+            return False
+        except Exception as exc:
+            global _redis_warned
+            if not _redis_warned:
+                logger.warning("Redis rate limiter fallback to memory: %s", type(exc).__name__)
+                _redis_warned = True
+
+    return is_rate_limited(ip)
+
+
 def reset_rate_limits() -> None:
     """Clear in-memory rate limit records (useful for test isolation)."""
     _request_log.clear()
 
 
 async def auth_rate_limit_middleware(request: Request, call_next: Callable):
-    """Rate limit middleware for auth routes."""
+    """Rate limit middleware for auth and invitation routes."""
     client_host = request.client.host if request.client else "unknown"
-    # Skip during testing
+    # Skip during testing unless Redis client override is explicitly active
     if settings.ENVIRONMENT == "testing" or client_host in ("testclient", "test"):
-        return await call_next(request)
+        if _redis_client is None:
+            return await call_next(request)
 
     if (
         request.url.path.startswith("/api/v1/auth")
         or "/invites" in request.url.path
         or request.url.path.endswith("/invite")
     ):
-        if is_rate_limited(client_host):
+        if await is_rate_limited_async(client_host):
             return JSONResponse(
                 status_code=429,
                 content={"detail": "Too many requests. Please try again later."},
             )
     return await call_next(request)
-

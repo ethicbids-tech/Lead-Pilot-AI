@@ -1,21 +1,25 @@
 import axios, { AxiosError } from 'axios'
-import { getStoredTokens, storeTokens, clearTokens } from './auth'
+import { getCsrfToken, storeTokens, clearTokens } from './auth'
 import { AuthTokens, User, Organisation, OrganisationUsage, Membership, OrganisationInvite, InviteCreateResponse, InvitePreview, AppNotification } from '@/types'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
 export const apiClient = axios.create({
   baseURL: `${API_BASE_URL}/api/v1`,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
 })
 
-// Attach Bearer token to all requests
+// Attach CSRF double-submit header to state-changing cookie-authenticated requests
 apiClient.interceptors.request.use((config) => {
-  const { accessToken } = getStoredTokens()
-  if (accessToken && config.headers) {
-    config.headers.Authorization = `Bearer ${accessToken}`
+  const method = (config.method || 'get').toLowerCase()
+  if (['post', 'put', 'patch', 'delete'].includes(method)) {
+    const csrf = getCsrfToken()
+    if (csrf && config.headers) {
+      config.headers['X-CSRF-Token'] = csrf
+    }
   }
   return config
 })
@@ -52,33 +56,26 @@ apiClient.interceptors.response.use(
         return new Promise((resolve, reject) => {
           failedQueue.push({ resolve, reject })
         })
-          .then((token) => {
-            originalRequest.headers.Authorization = `Bearer ${token}`
-            return apiClient(originalRequest)
-          })
+          .then(() => apiClient(originalRequest))
           .catch((err) => Promise.reject(err))
       }
 
       originalRequest._retry = true
       isRefreshing = true
 
-      const { refreshToken } = getStoredTokens()
-      if (!refreshToken) {
-        clearTokens()
-        if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
-          window.location.href = '/login'
-        }
-        return Promise.reject(error)
-      }
-
       try {
-        const resp = await axios.post<AuthTokens>(`${API_BASE_URL}/api/v1/auth/refresh`, {
-          refresh_token: refreshToken,
-        })
+        const csrf = getCsrfToken()
+        const resp = await axios.post<AuthTokens>(
+          `${API_BASE_URL}/api/v1/auth/refresh`,
+          {},
+          {
+            withCredentials: true,
+            headers: csrf ? { 'X-CSRF-Token': csrf } : {},
+          }
+        )
         const data = resp.data
         storeTokens(data.access_token, data.refresh_token)
         processQueue(null, data.access_token)
-        originalRequest.headers.Authorization = `Bearer ${data.access_token}`
         return apiClient(originalRequest)
       } catch (refreshErr) {
         processQueue(refreshErr, null)
