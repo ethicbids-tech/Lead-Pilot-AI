@@ -195,7 +195,7 @@ jobs:
           ENVIRONMENT: staging
           SECRET_KEY: ${{ steps.container.outputs.ci_secret }}
           DATABASE_URL: postgresql+asyncpg://leadpilot:leadpilot_ci_password@127.0.0.1:5432/leadpilot_acceptance
-          DATABASE_URL_SYNC: postgresql://leadpilot:leadpilot_ci_password@127.0.0.1:5432/leadpilot_acceptance
+          DATABASE_URL_SYNC: postgresql+psycopg2://leadpilot:leadpilot_ci_password@127.0.0.1:5432/leadpilot_acceptance
         run: |
           python -m app.scripts.seed_demo
           python -m app.scripts.seed_demo
