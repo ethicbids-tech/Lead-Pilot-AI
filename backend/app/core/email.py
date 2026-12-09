@@ -24,6 +24,8 @@ import smtplib
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
+import httpx
+
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
@@ -41,6 +43,7 @@ class BaseEmailProvider:
         org_name: str,
         role: str,
         accept_url: str,
+        idempotency_key: str | None = None,
     ) -> bool:
         raise NotImplementedError
 
@@ -115,9 +118,10 @@ class ConsoleEmailProvider(BaseEmailProvider):
         org_name: str,
         role: str,
         accept_url: str,
+        idempotency_key: str | None = None,
     ) -> bool:
-        # Never log raw tokens in production
-        safe_url = "[REDACTED]" if settings.is_production else accept_url
+        # Never log raw tokens in staging or production
+        safe_url = accept_url if settings.ENVIRONMENT in ("development", "testing") else "[REDACTED]"
         logger.info(
             "[DEV EMAIL] Invitation to=%s org=%s role=%s url=%s",
             to_email,
@@ -145,6 +149,7 @@ class SmtpEmailProvider(BaseEmailProvider):
         org_name: str,
         role: str,
         accept_url: str,
+        idempotency_key: str | None = None,
     ) -> bool:
         msg = MIMEMultipart("alternative")
         msg["Subject"] = f"You've been invited to {org_name} on LeadPilot AI"
@@ -197,9 +202,94 @@ class SmtpEmailProvider(BaseEmailProvider):
         ) from last_exc
 
 
+class ResendEmailProvider(BaseEmailProvider):
+    """Transactional email provider via Resend REST API (https://api.resend.com/emails)."""
+
+    RESEND_ENDPOINT = "https://api.resend.com/emails"
+
+    def __init__(self) -> None:
+        self.api_key = settings.RESEND_API_KEY
+        self.from_address = settings.RESEND_FROM_ADDRESS
+
+    async def send_invitation(
+        self,
+        to_email: str,
+        inviter_name: str,
+        org_name: str,
+        role: str,
+        accept_url: str,
+        idempotency_key: str | None = None,
+    ) -> bool:
+        if not self.api_key:
+            raise EmailDeliveryError("RESEND_API_KEY is not configured")
+
+        payload = {
+            "from": self.from_address,
+            "to": [to_email],
+            "subject": f"You've been invited to {org_name} on LeadPilot AI",
+            "html": self._invitation_html(inviter_name, org_name, role, accept_url),
+            "text": self._invitation_text(inviter_name, org_name, role, accept_url),
+        }
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+        if idempotency_key:
+            headers["Idempotency-Key"] = idempotency_key
+
+        max_attempts = 3
+        last_error = "Unknown error"
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            for attempt in range(1, max_attempts + 1):
+                try:
+                    resp = await client.post(self.RESEND_ENDPOINT, json=payload, headers=headers)
+                    if 200 <= resp.status_code < 300:
+                        logger.info(
+                            "Resend invitation submitted for %s (org=%s)",
+                            to_email,
+                            org_name,
+                        )
+                        return True
+                    # Do not retry non-rate-limit 4xx client errors
+                    if 400 <= resp.status_code < 500 and resp.status_code != 429:
+                        last_error = f"Resend API rejected request (HTTP {resp.status_code})"
+                        logger.error("Resend rejected invitation for %s: HTTP %d", to_email, resp.status_code)
+                        raise EmailDeliveryError(last_error)
+
+                    last_error = f"Resend transient HTTP {resp.status_code}"
+                    logger.warning(
+                        "Resend attempt %d/%d transient status %d for %s",
+                        attempt,
+                        max_attempts,
+                        resp.status_code,
+                        to_email,
+                    )
+                except EmailDeliveryError:
+                    raise
+                except Exception as exc:
+                    last_error = type(exc).__name__
+                    logger.warning(
+                        "Resend attempt %d/%d failed for %s: %s",
+                        attempt,
+                        max_attempts,
+                        to_email,
+                        last_error,
+                    )
+
+                if attempt < max_attempts:
+                    await asyncio.sleep(0.2 * attempt)
+
+        logger.error("Resend delivery failed after %d attempts for %s", max_attempts, to_email)
+        raise EmailDeliveryError(
+            f"Failed to send invitation via Resend after {max_attempts} attempts: {last_error}"
+        )
+
+
 def get_email_provider() -> BaseEmailProvider:
     """Return the configured email provider."""
-    provider_name = getattr(settings, "EMAIL_PROVIDER", "console")
+    provider_name = getattr(settings, "EMAIL_PROVIDER", "console").lower()
+    if provider_name == "resend":
+        return ResendEmailProvider()
     if provider_name == "smtp":
         return SmtpEmailProvider()
     return ConsoleEmailProvider()

@@ -23,10 +23,13 @@ from __future__ import annotations
 
 import hashlib
 from datetime import datetime, timedelta, timezone
+from typing import Any
 
+import httpx
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.audit_log import AuditLog
 from app.models.organisation_invite import OrganisationInvite
@@ -40,7 +43,9 @@ pytestmark = pytest.mark.asyncio
 # ---------------------------------------------------------------------------
 
 
-async def _create_user_and_login(async_client: AsyncClient, email: str, name: str = "Test User") -> dict:
+async def _create_user_and_login(
+    async_client: AsyncClient, email: str, name: str = "Test User"
+) -> dict[str, Any]:
     reg = await async_client.post(
         "/api/v1/auth/register",
         json={
@@ -54,7 +59,7 @@ async def _create_user_and_login(async_client: AsyncClient, email: str, name: st
     return reg.json()
 
 
-def _auth(tokens: dict) -> dict:
+def _auth(tokens: dict[str, Any]) -> dict[str, str]:
     return {"Authorization": f"Bearer {tokens['access_token']}"}
 
 
@@ -64,7 +69,7 @@ def _auth(tokens: dict) -> dict:
 
 
 @pytest.mark.asyncio
-async def test_01_owner_can_invite(async_client: AsyncClient, db_session):
+async def test_01_owner_can_invite(async_client: AsyncClient, db_session: AsyncSession) -> None:
     """Owner can create an invitation for a counsellor and raw token is not stored in DB."""
     tokens = await _create_user_and_login(async_client, "owner_inv1@test.com", "Owner Inv1")
     orgs_r = await async_client.get("/api/v1/organisations/me", headers=_auth(tokens))
@@ -96,7 +101,7 @@ async def test_01_owner_can_invite(async_client: AsyncClient, db_session):
 
 
 @pytest.mark.asyncio
-async def test_02_admission_manager_can_invite(async_client: AsyncClient):
+async def test_02_admission_manager_can_invite(async_client: AsyncClient) -> None:
     """admission_manager role can send invitations."""
     owner_tokens = await _create_user_and_login(async_client, "owner_inv2@test.com", "Owner Inv2")
     orgs_r = await async_client.get("/api/v1/organisations/me", headers=_auth(owner_tokens))
@@ -136,7 +141,7 @@ async def test_02_admission_manager_can_invite(async_client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_03_counsellor_cannot_invite(async_client: AsyncClient):
+async def test_03_counsellor_cannot_invite(async_client: AsyncClient) -> None:
     """Counsellors do not have permission to send invitations."""
     owner_tokens = await _create_user_and_login(async_client, "owner_inv3@test.com", "Owner Inv3")
     orgs_r = await async_client.get("/api/v1/organisations/me", headers=_auth(owner_tokens))
@@ -164,7 +169,7 @@ async def test_03_counsellor_cannot_invite(async_client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_04_unauthenticated_cannot_invite(async_client: AsyncClient):
+async def test_04_unauthenticated_cannot_invite(async_client: AsyncClient) -> None:
     """Unauthenticated requests are rejected."""
     r = await async_client.post(
         "/api/v1/organisations/00000000-0000-0000-0000-000000000001/invites",
@@ -174,7 +179,7 @@ async def test_04_unauthenticated_cannot_invite(async_client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_05_cross_tenant_invite_blocked(async_client: AsyncClient):
+async def test_05_cross_tenant_invite_blocked(async_client: AsyncClient) -> None:
     """A user cannot invite to an organisation they don't belong to."""
     tokens_a = await _create_user_and_login(async_client, "org_a_inv5@test.com", "Org A")
     tokens_b = await _create_user_and_login(async_client, "org_b_inv5@test.com", "Org B")
@@ -191,7 +196,7 @@ async def test_05_cross_tenant_invite_blocked(async_client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_06_invalid_role_rejected(async_client: AsyncClient):
+async def test_06_invalid_role_rejected(async_client: AsyncClient) -> None:
     """Invitations with invalid roles are rejected with HTTP 422."""
     tokens = await _create_user_and_login(async_client, "owner_inv6@test.com", "Owner Inv6")
     orgs_r = await async_client.get("/api/v1/organisations/me", headers=_auth(tokens))
@@ -206,7 +211,7 @@ async def test_06_invalid_role_rejected(async_client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_07_valid_token_acceptance(async_client: AsyncClient):
+async def test_07_valid_token_acceptance(async_client: AsyncClient) -> None:
     """A valid raw token can be previewed and used to accept an invitation."""
     owner_tokens = await _create_user_and_login(async_client, "owner_inv7@test.com", "Owner Inv7")
     orgs_r = await async_client.get("/api/v1/organisations/me", headers=_auth(owner_tokens))
@@ -237,7 +242,7 @@ async def test_07_valid_token_acceptance(async_client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_08_invalid_token_rejected(async_client: AsyncClient):
+async def test_08_invalid_token_rejected(async_client: AsyncClient) -> None:
     """A bogus token returns 404."""
     tokens = await _create_user_and_login(async_client, "user_inv8@test.com", "User Inv8")
     r = await async_client.post(
@@ -249,7 +254,7 @@ async def test_08_invalid_token_rejected(async_client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_09_expired_token_rejected(async_client: AsyncClient, db_session):
+async def test_09_expired_token_rejected(async_client: AsyncClient, db_session: AsyncSession) -> None:
     """An expired invitation token returns 409."""
     owner_tokens = await _create_user_and_login(async_client, "owner_inv9@test.com", "Owner Inv9")
     orgs_r = await async_client.get("/api/v1/organisations/me", headers=_auth(owner_tokens))
@@ -283,7 +288,7 @@ async def test_09_expired_token_rejected(async_client: AsyncClient, db_session):
 
 
 @pytest.mark.asyncio
-async def test_10_reused_token_rejected(async_client: AsyncClient):
+async def test_10_reused_token_rejected(async_client: AsyncClient) -> None:
     """A token that was already used returns 409."""
     owner_tokens = await _create_user_and_login(async_client, "owner_inv10@test.com", "Owner Inv10")
     orgs_r = await async_client.get("/api/v1/organisations/me", headers=_auth(owner_tokens))
@@ -314,7 +319,7 @@ async def test_10_reused_token_rejected(async_client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_11_revoked_token_rejected(async_client: AsyncClient):
+async def test_11_revoked_token_rejected(async_client: AsyncClient) -> None:
     """A revoked invitation token is rejected on acceptance."""
     owner_tokens = await _create_user_and_login(async_client, "owner_inv11@test.com", "Owner Inv11")
     orgs_r = await async_client.get("/api/v1/organisations/me", headers=_auth(owner_tokens))
@@ -345,7 +350,7 @@ async def test_11_revoked_token_rejected(async_client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_12_revocation(async_client: AsyncClient):
+async def test_12_revocation(async_client: AsyncClient) -> None:
     """Owner can revoke a pending invitation."""
     tokens = await _create_user_and_login(async_client, "owner_inv12@test.com", "Owner Inv12")
     orgs_r = await async_client.get("/api/v1/organisations/me", headers=_auth(tokens))
@@ -367,7 +372,7 @@ async def test_12_revocation(async_client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_13_resend_rotates_token(async_client: AsyncClient):
+async def test_13_resend_rotates_token(async_client: AsyncClient) -> None:
     """Resend issues a new token; the old token is no longer valid."""
     owner_tokens = await _create_user_and_login(async_client, "owner_inv13@test.com", "Owner Inv13")
     orgs_r = await async_client.get("/api/v1/organisations/me", headers=_auth(owner_tokens))
@@ -407,7 +412,7 @@ async def test_13_resend_rotates_token(async_client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_14_list_invites(async_client: AsyncClient):
+async def test_14_list_invites(async_client: AsyncClient) -> None:
     """Members can list pending invitations for their organisation."""
     tokens = await _create_user_and_login(async_client, "owner_inv14@test.com", "Owner Inv14")
     orgs_r = await async_client.get("/api/v1/organisations/me", headers=_auth(tokens))
@@ -433,7 +438,7 @@ async def test_14_list_invites(async_client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_15_role_assigned_on_acceptance(async_client: AsyncClient):
+async def test_15_role_assigned_on_acceptance(async_client: AsyncClient) -> None:
     """The role specified in the invitation is correctly assigned on acceptance."""
     owner_tokens = await _create_user_and_login(async_client, "owner_inv15@test.com", "Owner Inv15")
     orgs_r = await async_client.get("/api/v1/organisations/me", headers=_auth(owner_tokens))
@@ -467,7 +472,7 @@ async def test_15_role_assigned_on_acceptance(async_client: AsyncClient):
 
 
 @pytest.mark.asyncio
-async def test_16_audit_logs_recorded(async_client: AsyncClient, db_session):
+async def test_16_audit_logs_recorded(async_client: AsyncClient, db_session: AsyncSession) -> None:
     """Audit log entries are recorded for invite creation, resend, revoke, and acceptance."""
     owner_tokens = await _create_user_and_login(async_client, "owner_inv16@test.com", "Owner Inv16")
     orgs_r = await async_client.get("/api/v1/organisations/me", headers=_auth(owner_tokens))
@@ -520,7 +525,7 @@ async def test_16_audit_logs_recorded(async_client: AsyncClient, db_session):
 
 
 @pytest.mark.asyncio
-async def test_17_existing_member_cannot_be_reinvited(async_client: AsyncClient):
+async def test_17_existing_member_cannot_be_reinvited(async_client: AsyncClient) -> None:
     """Inviting an email that is already an active member returns HTTP 409."""
     owner_tokens = await _create_user_and_login(async_client, "owner_inv17@test.com", "Owner Inv17")
     orgs_r = await async_client.get("/api/v1/organisations/me", headers=_auth(owner_tokens))
@@ -537,12 +542,22 @@ async def test_17_existing_member_cannot_be_reinvited(async_client: AsyncClient)
 
 
 @pytest.mark.asyncio
-async def test_18_email_provider_failure_reported_honestly(async_client: AsyncClient, monkeypatch):
+async def test_18_email_provider_failure_reported_honestly(
+    async_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """When email provider fails, API sets email_sent=False and persists delivery_status='failed'."""
     from app.core.email import BaseEmailProvider, EmailDeliveryError
 
     class FailingProvider(BaseEmailProvider):
-        async def send_invitation(self, to_email, inviter_name, org_name, role, accept_url) -> bool:
+        async def send_invitation(
+            self,
+            to_email: str,
+            inviter_name: str,
+            org_name: str,
+            role: str,
+            accept_url: str,
+            idempotency_key: str | None = None,
+        ) -> bool:
             raise EmailDeliveryError("SMTP connection refused")
 
     monkeypatch.setattr("app.api.v1.organisations.get_email_provider", lambda: FailingProvider())
@@ -572,29 +587,31 @@ async def test_18_email_provider_failure_reported_honestly(async_client: AsyncCl
 
 
 @pytest.mark.asyncio
-async def test_19_smtp_retry_succeeds_after_transient_failure(monkeypatch):
+async def test_19_smtp_retry_succeeds_after_transient_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """SmtpEmailProvider retries transient failures and succeeds on subsequent attempt."""
     from app.core.email import SmtpEmailProvider
 
     attempts = {"count": 0}
 
     class FakeSMTP:
-        def __init__(self, host, port, timeout=10):
+        def __init__(self, host: str, port: int, timeout: int = 10) -> None:
             pass
 
-        def __enter__(self):
+        def __enter__(self) -> "FakeSMTP":
             return self
 
-        def __exit__(self, *args):
+        def __exit__(self, *args: Any) -> bool:
             return False
 
-        def ehlo(self):
+        def ehlo(self) -> None:
             pass
 
-        def starttls(self):
+        def starttls(self) -> None:
             pass
 
-        def sendmail(self, from_addr, to_addrs, msg):
+        def sendmail(self, from_addr: str, to_addrs: list[str], msg: str) -> None:
             attempts["count"] += 1
             if attempts["count"] < 2:
                 raise ConnectionResetError("Transient network blip")
@@ -610,3 +627,238 @@ async def test_19_smtp_retry_succeeds_after_transient_failure(monkeypatch):
     )
     assert ok is True
     assert attempts["count"] == 2
+
+
+@pytest.mark.asyncio
+async def test_20_resend_provider_success_and_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """ResendEmailProvider retries 5xx once and succeeds on 200 without logging secrets."""
+    from app.core.config import settings
+    from app.core.email import ResendEmailProvider
+
+    monkeypatch.setattr(settings, "RESEND_API_KEY", "re_test_dummy_key")
+    monkeypatch.setattr(settings, "RESEND_FROM_ADDRESS", "LeadPilot <noreply@test.com>")
+
+    calls = {"count": 0}
+
+    async def fake_post(
+        self: httpx.AsyncClient,
+        url: str,
+        json: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> httpx.Response:
+        calls["count"] += 1
+        assert headers is not None
+        assert headers["Authorization"] == "Bearer re_test_dummy_key"
+        assert headers["Idempotency-Key"] == "invite-test-123"
+        if calls["count"] == 1:
+            return httpx.Response(503, text="Service Unavailable")
+        return httpx.Response(200, json={"id": "email_123"})
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+    provider = ResendEmailProvider()
+    ok = await provider.send_invitation(
+        to_email="resend_ok@test.com",
+        inviter_name="Owner",
+        org_name="Apex",
+        role="counsellor",
+        accept_url="http://localhost:3000/invite/accept?token=tok",
+        idempotency_key="invite-test-123",
+    )
+    assert ok is True
+    assert calls["count"] == 2
+
+
+@pytest.mark.asyncio
+async def test_21_resend_provider_4xx_fails_fast_and_reports_honestly(
+    async_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Resend 401/422 fails fast without retries and API reports email_sent=False."""
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "resend")
+    monkeypatch.setattr(settings, "RESEND_API_KEY", "re_bad_key")
+
+    calls = {"count": 0}
+    orig_post = httpx.AsyncClient.post
+
+    async def fake_post(self: httpx.AsyncClient, url: str | httpx.URL, **kwargs: Any) -> httpx.Response:
+        if "api.resend.com" in str(url):
+            calls["count"] += 1
+            return httpx.Response(401, json={"message": "Invalid API key"})
+        return await orig_post(self, url, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+
+    owner_tokens = await _create_user_and_login(async_client, "owner_res21@test.com", "Owner Res21")
+    orgs_r = await async_client.get("/api/v1/organisations/me", headers=_auth(owner_tokens))
+    org_id = orgs_r.json()[0]["id"]
+
+    r = await async_client.post(
+        f"/api/v1/organisations/{org_id}/invites",
+        json={"email": "fail_res21@test.com", "role": "counsellor"},
+        headers=_auth(owner_tokens),
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["email_sent"] is False
+    assert calls["count"] == 1
+
+
+async def test_22_supabase_database_url_normalization(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Supabase postgres:// and ?sslmode=require URLs normalize safely for asyncpg & psycopg2."""
+    from app.core.config import Settings
+
+    s = Settings(
+        DATABASE_URL="postgres://postgres.ref:pw@aws-0-ap-south-1.pooler.supabase.com:5432/postgres?sslmode=require",
+        DATABASE_URL_SYNC="postgres://postgres:pw@db.ref.supabase.co:5432/postgres?sslmode=require",
+    )
+    assert s.async_database_url.startswith("postgresql+asyncpg://")
+    assert "sslmode=" not in s.async_database_url
+    assert s.async_ssl_required is True
+    assert s.sync_database_url.startswith("postgresql+psycopg2://")
+
+
+async def test_23_resend_idempotency_keys_across_invite_resend_and_retries(
+    async_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """
+    Verify per-operation Resend Idempotency-Key semantics:
+    - Initial invite retry after timeout reuses the exact same key and payload.
+    - Resend retry after timeout reuses the exact same key and payload.
+    - Each intentional resend receives a distinct key, even for the same invite chain.
+    """
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "resend")
+    monkeypatch.setattr(settings, "RESEND_API_KEY", "re_test_idem_key")
+    monkeypatch.setattr(settings, "RESEND_FROM_ADDRESS", "LeadPilot <noreply@test.com>")
+
+    recorded: list[tuple[str | None, dict[str, Any] | None]] = []
+    attempt_in_op = {"n": 0}
+    orig_post = httpx.AsyncClient.post
+
+    async def fake_post(self: httpx.AsyncClient, url: str | httpx.URL, **kwargs: Any) -> httpx.Response:
+        if "api.resend.com" in str(url):
+            headers = kwargs.get("headers") or {}
+            payload = kwargs.get("json")
+            recorded.append((headers.get("Idempotency-Key"), payload))
+            attempt_in_op["n"] += 1
+            if attempt_in_op["n"] == 1:
+                raise httpx.ReadTimeout("Simulated network timeout")
+            return httpx.Response(200, json={"id": f"email_{len(recorded)}"})
+        return await orig_post(self, url, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+
+    owner_tokens = await _create_user_and_login(async_client, "owner_idem23@test.com", "Owner Idem23")
+    orgs_r = await async_client.get("/api/v1/organisations/me", headers=_auth(owner_tokens))
+    org_id = orgs_r.json()[0]["id"]
+
+    # 1. Initial invite (timeout on attempt 1, succeeds on attempt 2)
+    r1 = await async_client.post(
+        f"/api/v1/organisations/{org_id}/invites",
+        json={"email": "idem23@test.com", "role": "counsellor"},
+        headers=_auth(owner_tokens),
+    )
+    assert r1.status_code == 201, r1.text
+    assert r1.json()["email_sent"] is True
+    assert len(recorded) == 2
+    initial_key_a, initial_payload_a = recorded[0]
+    initial_key_b, initial_payload_b = recorded[1]
+    assert initial_key_a is not None
+    assert initial_key_a.startswith("invite-send-")
+    assert initial_key_a == initial_key_b
+    assert initial_payload_a == initial_payload_b
+
+    # 2. First resend (timeout on attempt 1, succeeds on attempt 2)
+    attempt_in_op["n"] = 0
+    invite_id_1 = r1.json()["id"]
+    r2 = await async_client.post(
+        f"/api/v1/organisations/{org_id}/invites/{invite_id_1}/resend",
+        headers=_auth(owner_tokens),
+    )
+    assert r2.status_code == 200, r2.text
+    assert r2.json()["email_sent"] is True
+    assert len(recorded) == 4
+    resend1_key_a, resend1_payload_a = recorded[2]
+    resend1_key_b, resend1_payload_b = recorded[3]
+    assert resend1_key_a is not None
+    assert resend1_key_a.startswith("invite-resend-")
+    assert resend1_key_a == resend1_key_b
+    assert resend1_payload_a == resend1_payload_b
+    assert resend1_key_a != initial_key_a
+
+    # 3. Second intentional resend gets yet another distinct key
+    attempt_in_op["n"] = 0
+    invite_id_2 = r2.json()["id"]
+    r3 = await async_client.post(
+        f"/api/v1/organisations/{org_id}/invites/{invite_id_2}/resend",
+        headers=_auth(owner_tokens),
+    )
+    assert r3.status_code == 200, r3.text
+    assert r3.json()["email_sent"] is True
+    assert len(recorded) == 6
+    resend2_key_a, resend2_payload_a = recorded[4]
+    resend2_key_b, resend2_payload_b = recorded[5]
+    assert resend2_key_a is not None
+    assert resend2_key_a.startswith("invite-resend-")
+    assert resend2_key_a == resend2_key_b
+    assert resend2_payload_a == resend2_payload_b
+    assert resend2_key_a not in (initial_key_a, resend1_key_a)
+
+
+async def test_24_persisted_delivery_idempotency_key_survives_restart_retry(
+    async_client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Operation idempotency key is persisted on OrganisationInvite so restart retries reuse it."""
+    import uuid as uuid_lib
+    from app.api.v1.organisations import _dispatch_invite_email
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "EMAIL_PROVIDER", "resend")
+    monkeypatch.setattr(settings, "RESEND_API_KEY", "re_test_idem_persist")
+    monkeypatch.setattr(settings, "RESEND_FROM_ADDRESS", "LeadPilot <noreply@test.com>")
+
+    keys_seen: list[str | None] = []
+    orig_post = httpx.AsyncClient.post
+
+    async def fake_post(self: httpx.AsyncClient, url: str | httpx.URL, **kwargs: Any) -> httpx.Response:
+        if "api.resend.com" in str(url):
+            headers = kwargs.get("headers") or {}
+            keys_seen.append(headers.get("Idempotency-Key"))
+            return httpx.Response(200, json={"id": "email_persist"})
+        return await orig_post(self, url, **kwargs)
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", fake_post)
+
+    owner_tokens = await _create_user_and_login(async_client, "owner_idem24@test.com", "Owner Idem24")
+    orgs_r = await async_client.get("/api/v1/organisations/me", headers=_auth(owner_tokens))
+    org_id = orgs_r.json()[0]["id"]
+
+    r = await async_client.post(
+        f"/api/v1/organisations/{org_id}/invites",
+        json={"email": "persist24@test.com", "role": "counsellor"},
+        headers=_auth(owner_tokens),
+    )
+    assert r.status_code == 201, r.text
+    invite_uuid = uuid_lib.UUID(r.json()["id"])
+
+    res = await db_session.execute(
+        select(OrganisationInvite).where(OrganisationInvite.id == invite_uuid)
+    )
+    inv = res.scalar_one()
+    assert inv.delivery_idempotency_key is not None
+    assert keys_seen == [inv.delivery_idempotency_key]
+
+    # Simulate a process-restart re-dispatch of the same persisted invite operation
+    ok, err = await _dispatch_invite_email(
+        db=db_session,
+        inviter_id=inv.invited_by_id,
+        org_id=inv.organisation_id,
+        to_email=inv.email,
+        role=inv.role,
+        accept_url=r.json()["accept_url"],
+        idempotency_key=inv.delivery_idempotency_key,
+    )
+    assert ok is True
+    assert err is None
+    assert keys_seen == [inv.delivery_idempotency_key, inv.delivery_idempotency_key]

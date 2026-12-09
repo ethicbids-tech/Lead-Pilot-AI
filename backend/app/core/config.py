@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     # Database
     DATABASE_URL: str = "postgresql+asyncpg://user:password@localhost:5432/leadpilot"
     DATABASE_URL_SYNC: str = "postgresql+psycopg2://user:password@localhost:5432/leadpilot"
+    DB_POOL_SIZE: int = 5
+    DB_MAX_OVERFLOW: int = 10
+    DB_SSL_REQUIRE: bool = False
+    DB_STATEMENT_CACHE_SIZE: int | None = None
 
     # JWT
     SECRET_KEY: str = "change-me-in-production"
@@ -43,7 +47,9 @@ class Settings(BaseSettings):
     AI_API_KEY: str = ""
 
     # Email
-    EMAIL_PROVIDER: str = "console"  # "console" | "smtp"
+    EMAIL_PROVIDER: str = "console"  # "console" | "smtp" | "resend"
+    RESEND_API_KEY: str = ""
+    RESEND_FROM_ADDRESS: str = "onboarding@resend.dev"
     SMTP_HOST: str = "smtp.gmail.com"
     SMTP_PORT: int = 587
     SMTP_USERNAME: str = ""
@@ -65,6 +71,36 @@ class Settings(BaseSettings):
     @property
     def is_production(self) -> bool:
         return self.ENVIRONMENT == "production"
+
+    @property
+    def async_database_url(self) -> str:
+        """Normalize Postgres URL for SQLAlchemy + asyncpg (strips ?sslmode= which asyncpg rejects)."""
+        url = self.DATABASE_URL
+        if url.startswith("postgres://"):
+            url = "postgresql+asyncpg://" + url[len("postgres://"):]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+asyncpg://" + url[len("postgresql://"):]
+        # Strip sslmode query param (handled via connect_args in database.py)
+        for param in ("?sslmode=require&", "&sslmode=require", "?sslmode=require", "?ssl=require&", "&ssl=require", "?ssl=require"):
+            if param in url:
+                url = url.replace(param, "?" if param.endswith("&") and param.startswith("?") else "")
+        return url
+
+    @property
+    def sync_database_url(self) -> str:
+        """Normalize Postgres URL for Alembic + psycopg2."""
+        url = self.DATABASE_URL_SYNC
+        if url.startswith("postgres://"):
+            url = "postgresql+psycopg2://" + url[len("postgres://"):]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+psycopg2://" + url[len("postgresql://"):]
+        elif url.startswith("postgresql+asyncpg://"):
+            url = "postgresql+psycopg2://" + url[len("postgresql+asyncpg://"):]
+        return url
+
+    @property
+    def async_ssl_required(self) -> bool:
+        return self.DB_SSL_REQUIRE or ("sslmode=require" in self.DATABASE_URL) or ("ssl=require" in self.DATABASE_URL)
 
 
 settings = Settings()

@@ -561,6 +561,7 @@ class OrganisationService:
         inviter_user_id: str | uuid.UUID,
         email: str,
         role: str,
+        delivery_operation: str = "send",
     ) -> tuple[OrganisationInvite, str]:
         """
         Create an invitation.
@@ -620,6 +621,7 @@ class OrganisationService:
             email=normalized_email,
             role=role,
             token=token_hash,
+            delivery_idempotency_key=f"invite-{delivery_operation}-{uuid.uuid4()}",
             expires_at=expires_at,
         )
         self.db.add(invite)
@@ -827,6 +829,7 @@ class OrganisationService:
             inviter_user_id=user_uuid,
             email=old_invite.email,
             role=old_invite.role,
+            delivery_operation="resend",
         )
 
     async def get_invite_by_raw_token(self, raw_token: str) -> OrganisationInvite:

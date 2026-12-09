@@ -40,6 +40,9 @@ class OrganisationInvite(Base):
         String(20), default="pending", server_default="pending", nullable=False
     )
     delivery_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    delivery_idempotency_key: Mapped[str | None] = mapped_column(
+        String(128), nullable=True
+    )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

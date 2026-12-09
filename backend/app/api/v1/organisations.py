@@ -4,7 +4,7 @@ import csv
 import io
 import logging
 from datetime import datetime, timezone
-from typing import Annotated
+from typing import Annotated, Any, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -53,6 +53,7 @@ async def _dispatch_invite_email(
     to_email: str,
     role: str,
     accept_url: str,
+    idempotency_key: str | None = None,
 ) -> tuple[bool, str | None]:
     """Send invitation email via configured provider. Returns (delivered, error_message)."""
     try:
@@ -68,14 +69,13 @@ async def _dispatch_invite_email(
         org_name = org.name if org else "your organisation"
 
         provider = get_email_provider()
-        sent = bool(
-            await provider.send_invitation(
-                to_email=to_email,
-                inviter_name=inviter_name,
-                org_name=org_name,
-                role=role,
-                accept_url=accept_url,
-            )
+        sent = await provider.send_invitation(
+            to_email=to_email,
+            inviter_name=inviter_name,
+            org_name=org_name,
+            role=role,
+            accept_url=accept_url,
+            idempotency_key=idempotency_key,
         )
         return sent, None if sent else "Provider did not confirm delivery"
     except EmailDeliveryError as exc:
@@ -96,13 +96,13 @@ async def create_organisation(
     body: CreateOrganisationRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> OrganisationResponse:
     svc = OrganisationService(db)
     try:
         org = await svc.create_organisation(name=body.name, owner_user_id=current_user.id)
         await db.commit()
         await db.refresh(org)
-        return OrganisationResponse.model_validate(org)
+        return cast(OrganisationResponse, OrganisationResponse.model_validate(org))
     except ConflictError as e:
         raise HTTPException(status_code=e.status_code, detail=e.detail)
 
@@ -113,7 +113,7 @@ async def create_organisation(
 async def list_organisations(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> list[OrganisationResponse]:
     svc = OrganisationService(db)
     orgs = await svc.get_user_organisations(user_id=current_user.id)
     return [OrganisationResponse.model_validate(o) for o in orgs]
@@ -124,7 +124,7 @@ async def get_organisation_members(
     org_id: UUID,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> list[MembershipResponse]:
     svc = OrganisationService(db)
     try:
         members = await svc.get_organisation_members(org_id=org_id, user_id=current_user.id)
@@ -142,7 +142,7 @@ async def update_organisation_member(
     body: UpdateMemberRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> MembershipResponse:
     svc = OrganisationService(db)
     try:
         member = await svc.update_member(
@@ -153,7 +153,7 @@ async def update_organisation_member(
             is_active=body.is_active,
         )
         await db.commit()
-        return MembershipResponse.model_validate(member)
+        return cast(MembershipResponse, MembershipResponse.model_validate(member))
     except (TenantIsolationError, AuthorizationError) as e:
         raise HTTPException(status_code=403, detail=e.detail)
     except NotFoundError as e:
@@ -168,7 +168,7 @@ async def remove_organisation_member(
     member_id: UUID,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> dict[str, str]:
     svc = OrganisationService(db)
     try:
         await svc.remove_member(
@@ -191,11 +191,11 @@ async def get_organisation(
     org_id: UUID,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> OrganisationResponse:
     svc = OrganisationService(db)
     try:
         org = await svc.get_organisation(org_id=org_id, user_id=current_user.id)
-        return OrganisationResponse.model_validate(org)
+        return cast(OrganisationResponse, OrganisationResponse.model_validate(org))
     except (TenantIsolationError, AuthorizationError) as e:
         raise HTTPException(status_code=403, detail=e.detail)
     except NotFoundError as e:
@@ -208,7 +208,7 @@ async def update_organisation(
     body: UpdateOrganisationRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> OrganisationResponse:
     svc = OrganisationService(db)
     try:
         org = await svc.update_organisation(
@@ -219,7 +219,7 @@ async def update_organisation(
         )
         await db.commit()
         await db.refresh(org)
-        return OrganisationResponse.model_validate(org)
+        return cast(OrganisationResponse, OrganisationResponse.model_validate(org))
     except (TenantIsolationError, AuthorizationError) as e:
         raise HTTPException(status_code=403, detail=e.detail)
     except NotFoundError as e:
@@ -231,11 +231,11 @@ async def get_organisation_usage(
     org_id: UUID,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> OrganisationUsageResponse:
     svc = OrganisationService(db)
     try:
         usage = await svc.get_usage(org_id=org_id, user_id=current_user.id)
-        return OrganisationUsageResponse.model_validate(usage)
+        return cast(OrganisationUsageResponse, OrganisationUsageResponse.model_validate(usage))
     except (TenantIsolationError, AuthorizationError) as e:
         raise HTTPException(status_code=403, detail=e.detail)
     except NotFoundError as e:
@@ -248,14 +248,14 @@ async def update_organisation_plan(
     body: UpdatePlanRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> OrganisationUsageResponse:
     svc = OrganisationService(db)
     try:
         usage = await svc.update_plan(
             org_id=org_id, user_id=current_user.id, new_plan=body.plan
         )
         await db.commit()
-        return OrganisationUsageResponse.model_validate(usage)
+        return cast(OrganisationUsageResponse, OrganisationUsageResponse.model_validate(usage))
     except (TenantIsolationError, AuthorizationError) as e:
         raise HTTPException(status_code=403, detail=e.detail)
     except ValidationError as e:
@@ -272,13 +272,13 @@ def _sanitize_csv_cell(val: object) -> str:
     return s
 
 
-@router.get("/{org_id}/export")
+@router.get("/{org_id}/export", response_model=None)
 async def export_organisation_data(
     org_id: UUID,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
     format: str = Query("json", pattern="^(json|csv)$"),
-):
+) -> dict[str, Any] | StreamingResponse:
     svc = OrganisationService(db)
     try:
         data = await svc.export_organisation_data(org_id=org_id, user_id=current_user.id)
@@ -335,7 +335,7 @@ async def invite_member(
     body: InviteRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> InviteCreateResponse:
     """Create an invitation for the given email address."""
     svc = OrganisationService(db)
     try:
@@ -355,6 +355,7 @@ async def invite_member(
             to_email=invite.email,
             role=invite.role,
             accept_url=accept_url,
+            idempotency_key=invite.delivery_idempotency_key,
         )
         await svc.mark_invite_delivery(invite.id, email_sent, delivery_err)
         await db.commit()
@@ -388,7 +389,7 @@ async def invite_member_legacy(
     body: InviteRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> dict[str, Any]:
     res = await invite_member(request, org_id, body, current_user, db)
     raw_token = res.accept_url.split("token=")[-1]
     return {
@@ -408,7 +409,7 @@ async def list_invites(
     db: Annotated[AsyncSession, Depends(get_db)],
     include_used: bool = False,
     include_revoked: bool = False,
-):
+) -> list[InviteResponse]:
     """List pending invitations for an organisation. Only members can view."""
     svc = OrganisationService(db)
     try:
@@ -432,7 +433,7 @@ async def revoke_invite(
     invite_id: UUID,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> dict[str, str]:
     """Revoke a pending invitation. Only org admins/managers can revoke."""
     svc = OrganisationService(db)
     try:
@@ -462,7 +463,7 @@ async def resend_invite(
     invite_id: UUID,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> InviteCreateResponse:
     """Revoke the existing invite token and issue a new one (token rotation)."""
     svc = OrganisationService(db)
     try:
@@ -481,6 +482,7 @@ async def resend_invite(
             to_email=new_invite.email,
             role=new_invite.role,
             accept_url=accept_url,
+            idempotency_key=new_invite.delivery_idempotency_key,
         )
         await svc.mark_invite_delivery(new_invite.id, email_sent, delivery_err)
         await db.commit()
@@ -516,7 +518,7 @@ async def resend_invite(
 async def preview_invite(
     token: str,
     db: Annotated[AsyncSession, Depends(get_db)],
-):
+) -> dict[str, str]:
     """Preview invitation details by raw token without consuming it."""
     svc = OrganisationService(db)
     try:
@@ -551,7 +553,7 @@ async def accept_invite(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
     org_id: UUID | None = None,
-):
+) -> AcceptInviteResponse:
     """Accept an invitation using the raw token from the email link."""
     svc = OrganisationService(db)
     try:
