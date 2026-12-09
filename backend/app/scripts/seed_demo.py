@@ -22,15 +22,15 @@ import asyncio
 import sys
 import os
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Any, Optional
 
 # ---------------------------------------------------------------------------
 # Safety guard — must load settings BEFORE any other app import
 # ---------------------------------------------------------------------------
 from app.core.config import settings
 
-ENVIRONMENT = getattr(settings, "environment", "development")
-if str(ENVIRONMENT).lower() == "production":
+ENVIRONMENT = settings.ENVIRONMENT
+if ENVIRONMENT.lower() == "production":
     print("❌  SAFETY BLOCK: This script cannot run in a production environment.")
     print("    Set ENVIRONMENT=development or staging to seed demo data.")
     sys.exit(1)
@@ -38,16 +38,17 @@ if str(ENVIRONMENT).lower() == "production":
 # ---------------------------------------------------------------------------
 # App imports (after safety check)
 # ---------------------------------------------------------------------------
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, delete
-from passlib.context import CryptContext
 
+from app.core.database import AsyncSessionLocal
+from app.core.security import hash_password
+from app.models.activity import Activity
 from app.models.user import User
-from app.models.organisation import Organisation, OrganisationMember
+from app.models.organisation import Organisation
+from app.models.membership import Membership
 from app.models.lead import Lead
-from app.models.followup import FollowupTask
-
-pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
+from app.models.followup_task import FollowupTask
 
 DEMO_ORG_SLUG = "apex-institute"
 
@@ -58,7 +59,7 @@ DEMO_ORG_SLUG = "apex-institute"
 DEMO_ORG = {
     "name": "Apex Institute of Technology",
     "slug": DEMO_ORG_SLUG,
-    "plan": "Growth",
+    "plan": "growth",
 }
 
 DEMO_USERS = [
@@ -66,7 +67,7 @@ DEMO_USERS = [
         "email": "director@apex.demo",
         "password": "Demo@1234",
         "full_name": "Dr. Priya Ramalingam",
-        "role": "director",
+        "role": "owner",
     },
     {
         "email": "manager@apex.demo",
@@ -246,9 +247,7 @@ DEMO_LEADS = [
 
 
 async def get_session() -> AsyncSession:
-    engine = create_async_engine(settings.database_url, echo=False)
-    session_factory = async_sessionmaker(engine, expire_on_commit=False)
-    return session_factory()
+    return AsyncSessionLocal()
 
 
 async def find_or_create_org(session: AsyncSession) -> Organisation:
@@ -274,7 +273,7 @@ async def find_or_create_org(session: AsyncSession) -> Organisation:
 async def find_or_create_user(
     session: AsyncSession,
     org: Organisation,
-    user_data: dict,
+    user_data: dict[str, Any],
 ) -> User:
     result = await session.execute(
         select(User).where(User.email == user_data["email"])
@@ -284,7 +283,7 @@ async def find_or_create_user(
         print(f"  ✓ User already exists: {user.email}")
         return user
 
-    hashed = pwd_context.hash(user_data["password"])
+    hashed = hash_password(user_data["password"])
     user = User(
         email=user_data["email"],
         full_name=user_data["full_name"],
@@ -297,13 +296,13 @@ async def find_or_create_user(
 
     # Link to org
     result = await session.execute(
-        select(OrganisationMember).where(
-            OrganisationMember.user_id == user.id,
-            OrganisationMember.organisation_id == org.id,
+        select(Membership).where(
+            Membership.user_id == user.id,
+            Membership.organisation_id == org.id,
         )
     )
     if not result.scalar_one_or_none():
-        member = OrganisationMember(
+        member = Membership(
             user_id=user.id,
             organisation_id=org.id,
             role=user_data["role"],
@@ -317,7 +316,9 @@ async def find_or_create_user(
 async def find_or_create_lead(
     session: AsyncSession,
     org: Organisation,
-    lead_data: dict,
+    lead_data: dict[str, Any],
+    assigned_to_id: Any = None,
+    created_by_id: Any = None,
 ) -> Lead:
     result = await session.execute(
         select(Lead).where(
@@ -342,13 +343,95 @@ async def find_or_create_lead(
         priority=lead_data.get("priority", "Warm"),
         score=lead_data.get("score", 50),
         notes=lead_data.get("notes"),
+        assigned_to_id=assigned_to_id,
+        created_by_id=created_by_id,
         last_contacted_at=lead_data.get("last_contacted_at"),
         is_opted_out=lead_data.get("is_opted_out", False),
         created_at=lead_data.get("created_at", datetime.now(timezone.utc)),
     )
     session.add(lead)
+    await session.flush()
+
+    session.add(
+        Activity(
+            organisation_id=org.id,
+            lead_id=lead.id,
+            user_id=created_by_id,
+            activity_type="lead_created",
+            title=f"Lead captured via {lead.source}",
+            description=lead.notes,
+        )
+    )
     print(f"  + Created lead: {lead.first_name} {lead.last_name or ''} — {lead.status}")
     return lead
+
+
+async def seed_demo_followups(
+    session: AsyncSession,
+    org: Organisation,
+    leads: list[Lead],
+    counsellor: User,
+    owner: User,
+) -> None:
+    """Create idempotent synthetic follow-up tasks (including overdue & completed)."""
+    if len(leads) < 9:
+        return
+    specs = [
+        (
+            leads[0],
+            "Initial callback for B.Tech CSE enquiry",
+            "Phone Call",
+            now + timedelta(hours=4),
+            "Pending",
+            "High",
+            False,
+        ),
+        (
+            leads[1],
+            "Overdue entrance-result follow-up",
+            "Phone Call",
+            now - timedelta(days=2),
+            "Pending",
+            "High",
+            True,
+        ),
+        (
+            leads[8],
+            "Recovery admission confirmation check-in",
+            "Phone Call",
+            now - timedelta(days=3),
+            "Completed",
+            "Medium",
+            True,
+        ),
+    ]
+    for lead, title, task_type, scheduled_at, status_val, priority, is_recovery in specs:
+        existing = await session.execute(
+            select(FollowupTask).where(
+                FollowupTask.organisation_id == org.id,
+                FollowupTask.lead_id == lead.id,
+                FollowupTask.title == title,
+            )
+        )
+        if existing.scalar_one_or_none():
+            continue
+        session.add(
+            FollowupTask(
+                organisation_id=org.id,
+                lead_id=lead.id,
+                assigned_to_id=counsellor.id,
+                created_by_id=owner.id,
+                title=title,
+                task_type=task_type,
+                scheduled_at=scheduled_at,
+                status=status_val,
+                priority=priority,
+                completed_at=now - timedelta(days=2) if status_val == "Completed" else None,
+                completed_by_id=counsellor.id if status_val == "Completed" else None,
+                outcome_notes="Confirmed enrollment fee payment." if status_val == "Completed" else None,
+                is_recovery=is_recovery,
+            )
+        )
 
 
 async def reset_demo_data(session: AsyncSession) -> None:
@@ -363,19 +446,22 @@ async def reset_demo_data(session: AsyncSession) -> None:
 
     # Delete in dependency order
     await session.execute(
+        delete(Activity).where(Activity.organisation_id == org.id)
+    )
+    await session.execute(
         delete(FollowupTask).where(FollowupTask.organisation_id == org.id)
     )
     await session.execute(delete(Lead).where(Lead.organisation_id == org.id))
 
     members = await session.execute(
-        select(OrganisationMember.user_id).where(
-            OrganisationMember.organisation_id == org.id
+        select(Membership.user_id).where(
+            Membership.organisation_id == org.id
         )
     )
     user_ids = [row[0] for row in members.all()]
     await session.execute(
-        delete(OrganisationMember).where(
-            OrganisationMember.organisation_id == org.id
+        delete(Membership).where(
+            Membership.organisation_id == org.id
         )
     )
     for uid in user_ids:
@@ -406,8 +492,22 @@ async def main(reset: bool = False) -> None:
                 users.append(u)
 
             print("\n[LEADS] Seeding lead scenarios...")
-            for lead_data in DEMO_LEADS:
-                await find_or_create_lead(session, org, lead_data)
+            owner_user = users[0]
+            counsellor_user = users[2] if len(users) > 2 else users[0]
+            seeded_leads: list[Lead] = []
+            for idx, lead_data in enumerate(DEMO_LEADS):
+                assigned = counsellor_user.id if idx < 7 else None
+                ld = await find_or_create_lead(
+                    session,
+                    org,
+                    lead_data,
+                    assigned_to_id=assigned,
+                    created_by_id=owner_user.id,
+                )
+                seeded_leads.append(ld)
+
+            print("\n[FOLLOWUPS] Seeding follow-up tasks...")
+            await seed_demo_followups(session, org, seeded_leads, counsellor_user, owner_user)
 
     print("\n" + "=" * 60)
     print("  ✅  Demo seed complete!")
