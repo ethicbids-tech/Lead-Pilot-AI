@@ -2,7 +2,10 @@ import axios, { AxiosError } from 'axios'
 import { getCsrfToken, storeTokens, clearTokens } from './auth'
 import { AuthTokens, User, Organisation, OrganisationUsage, Membership, OrganisationInvite, InviteCreateResponse, InvitePreview, AppNotification } from '@/types'
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
+const USE_SAME_ORIGIN_PROXY = process.env.NEXT_PUBLIC_USE_SAME_ORIGIN_PROXY === 'true'
+const API_BASE_URL = USE_SAME_ORIGIN_PROXY
+  ? ''
+  : process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
 export const apiClient = axios.create({
   baseURL: `${API_BASE_URL}/api/v1`,
