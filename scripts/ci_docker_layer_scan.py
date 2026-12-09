@@ -51,7 +51,10 @@ SECRET_PATTERNS: tuple[tuple[str, re.Pattern[bytes]], ...] = (
         re.compile(rb"-----BEGIN (?:RSA |EC |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"),
     ),
     ("ci_db_password", re.compile(rb"leadpilot_ci_password")),
-    ("resend_api_key", re.compile(rb"(?:RESEND_API_KEY\s*=\s*)?re_[A-Za-z0-9_]{8,}")),
+    (
+        "resend_api_key",
+        re.compile(rb"(?:RESEND_API_KEY\s*=\s*['\"]?re_[A-Za-z0-9_]{8,}|\bre_[A-Za-z0-9]{20,}\b)"),
+    ),
     (
         "hardcoded_secret_key",
         re.compile(

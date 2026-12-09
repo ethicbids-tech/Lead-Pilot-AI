@@ -87,13 +87,14 @@ class DockerLayerScannerTests(unittest.TestCase):
                     ),
                     "certifi/cacert.pem": b"-----BEGIN CERTIFICATE-----\nMII...\n-----END CERTIFICATE-----\n",
                     "app/core/config.py": b'    SECRET_KEY: str = "change-me-in-production"\n',
+                    "app/core/database.py": b"expire_on_commit = False\nscore_recalculated = True\n",
                 }
             ]
         )
         result = scan_image_archive_bytes(archive)
         self.assertEqual(result.findings, ())
         self.assertEqual(result.layers_scanned, 1)
-        self.assertEqual(result.files_scanned, 6)
+        self.assertEqual(result.files_scanned, 7)
 
     def test_public_cert_directory_with_private_key_content_still_fails(self) -> None:
         for path in (
@@ -116,6 +117,7 @@ class DockerLayerScannerTests(unittest.TestCase):
             ("app/config.py", b'SECRET_KEY = "super-real-secret-value"\n', "hardcoded_secret_key"),
             ("app/db.txt", b"DATABASE_URL=postgresql://leadpilot:leadpilot_ci_password@localhost/db\n", "ci_db_password"),
             ("app/mail.txt", b"RESEND_API_KEY=re_1234567890abcdef\n", "resend_api_key"),
+            ("app/mail_raw.txt", b"token = 're_1234567890abcdef1234'\n", "resend_api_key"),
             ("app/ssh.txt", b"-----BEGIN OPENSSH PRIVATE KEY-----\n...", "private_key_header"),
             ("app/ec.txt", b"-----BEGIN EC PRIVATE KEY-----\n...", "private_key_header"),
         ]
