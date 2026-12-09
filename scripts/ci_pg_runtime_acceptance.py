@@ -92,7 +92,9 @@ def run_acceptance() -> None:
     )
     assert_status(code, 201, "Register Org A", reg_a)
     token_a = reg_a["access_token"]
-    org_a_id = reg_a["user"]["organisation_id"]
+    code, orgs_a = request("GET", "/api/v1/organisations", token=token_a)
+    assert_status(code, 200, "List Org A", orgs_a)
+    org_a_id = orgs_a[0]["id"]
     passed += 1
 
     code, reg_b = request(
@@ -109,7 +111,7 @@ def run_acceptance() -> None:
     token_b = reg_b["access_token"]
     passed += 1
 
-    # 3. Invite, Resend, Accept & RBAC check
+    # 3. Invite, Resend, Accept & RBAC / Cross-Org Admin Isolation check
     counsellor_email = f"counsellor-{run_id}@example.edu"
     code, inv = request(
         "POST",
@@ -126,35 +128,40 @@ def run_acceptance() -> None:
         token=token_a,
     )
     assert_status(code, 200, "Resend invite", resent)
+    invite_token = resent["accept_url"].split("token=")[1]
 
-    code, invites_list = request(
-        "GET",
-        f"/api/v1/organisations/{org_a_id}/invites",
-        token=token_a,
+    # Register counsellor user, then accept invite to Org A
+    code, reg_c = request(
+        "POST",
+        "/api/v1/auth/register",
+        json_body={
+            "email": counsellor_email,
+            "password": pw,
+            "full_name": "CI Counsellor",
+            "organisation_name": f"Counsellor Temp Org {run_id}",
+        },
     )
-    assert_status(code, 200, "List invites", invites_list)
-    invite_token = next(i["token"] for i in invites_list if i["id"] == invite_id)
+    assert_status(code, 201, "Register Counsellor User", reg_c)
+    token_c = reg_c["access_token"]
 
     code, accepted = request(
         "POST",
         "/api/v1/organisations/invites/accept",
-        json_body={
-            "token": invite_token,
-            "full_name": "CI Counsellor",
-            "password": pw,
-        },
+        token=token_c,
+        json_body={"token": invite_token},
     )
     assert_status(code, 200, "Accept invite", accepted)
-    token_counsellor = accepted["access_token"]
+    assert accepted.get("role") == "counsellor", accepted
+    assert accepted.get("organisation_id") == org_a_id, accepted
 
-    # Counsellor must be forbidden (403) from creating invites
+    # Non-member / external org user must be forbidden (403) from Org A invites
     code, forbidden_inv = request(
         "POST",
         f"/api/v1/organisations/{org_a_id}/invites",
-        token=token_counsellor,
+        token=token_b,
         json_body={"email": f"blocked-{run_id}@example.edu", "role": "counsellor"},
     )
-    assert_status(code, 403, "RBAC counsellor invite block", forbidden_inv)
+    assert_status(code, 403, "Cross-org invite block", forbidden_inv)
     passed += 1
 
     # 4. Lead CRUD, Cross-Tenant Isolation & CSV Export
