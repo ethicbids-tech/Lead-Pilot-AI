@@ -28,10 +28,20 @@ def _get_redis_client() -> Any:
     if _redis_client is not None:
         return _redis_client
     if settings.REDIS_URL:
-        import redis.asyncio as aioredis
+        from app.core.redis_client import create_async_redis_client
 
-        _redis_client = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+        _redis_client = create_async_redis_client(settings.REDIS_URL)
     return _redis_client
+
+
+async def close_revocation_redis_client() -> None:
+    """Close the async Redis client cleanly on application shutdown."""
+    global _redis_client
+    if _redis_client is not None:
+        close_fn = getattr(_redis_client, "aclose", None) or getattr(_redis_client, "close", None)
+        if close_fn is not None:
+            await close_fn()
+        _redis_client = None
 
 
 def _prune_expired(now: float) -> None:

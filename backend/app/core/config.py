@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     # Distributed Rate Limiting / Token Revocation
     REDIS_URL: str = ""
     REDIS_FAIL_CLOSED_IN_PRODUCTION: bool = True
+    REDIS_CONNECT_TIMEOUT: float = 5.0
+    REDIS_SOCKET_TIMEOUT: float = 5.0
 
     # Supabase
     SUPABASE_URL: str = ""

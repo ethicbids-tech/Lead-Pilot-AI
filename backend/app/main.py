@@ -27,6 +27,11 @@ async def lifespan(app: FastAPI):
             logger.warning("SECURITY WARNING: Wildcard CORS origin detected in production environment")
     yield
     from app.core.database import async_engine
+    from app.core.rate_limit import close_rate_limit_redis_client
+    from app.core.token_store import close_revocation_redis_client
+
+    await close_revocation_redis_client()
+    await close_rate_limit_redis_client()
     await async_engine.dispose()
     logger.info("LeadPilot AI shutting down", extra={"request_id": "shutdown"})
 
@@ -126,7 +131,7 @@ async def health():
 
 @app.get("/ready")
 async def readiness():
-    """Verify system readiness and database connectivity."""
+    """Verify system readiness and database/Redis connectivity (without exposing secrets)."""
     try:
         from sqlalchemy import text
         from app.api.v1.dependencies import get_db
@@ -140,11 +145,28 @@ async def readiness():
         else:
             async with AsyncSessionLocal() as session:
                 await session.execute(text("SELECT 1"))
-        return {
+
+        payload: dict[str, str] = {
             "status": "ready",
             "version": settings.APP_VERSION,
             "database": "connected",
         }
+        if settings.REDIS_URL:
+            from app.core.token_store import _get_redis_client
+
+            try:
+                client = _get_redis_client()
+                await client.ping()
+                payload["redis"] = "connected"
+            except Exception as redis_exc:
+                logger.error("Readiness Redis check failed: %s", type(redis_exc).__name__)
+                if settings.is_production and settings.REDIS_FAIL_CLOSED_IN_PRODUCTION:
+                    return JSONResponse(
+                        status_code=503,
+                        content={"status": "not_ready", "database": "connected", "redis": "disconnected"},
+                    )
+                payload["redis"] = "degraded"
+        return payload
     except Exception as e:
         logger.error("Readiness check failed: %s", type(e).__name__)
         return JSONResponse(
