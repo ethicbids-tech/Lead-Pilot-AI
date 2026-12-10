@@ -28,7 +28,7 @@ services:
       - key: FRONTEND_URL
         sync: false
       - key: EMAIL_PROVIDER
-        value: resend
+        value: console
       - key: RESEND_API_KEY
         sync: false
       - key: RESEND_FROM_ADDRESS
@@ -42,7 +42,7 @@ services:
       - key: REDIS_FAIL_CLOSED_IN_PRODUCTION
         value: "true"
       - key: COOKIE_SAMESITE
-        value: "none"
+        value: "lax"
       - key: COOKIE_SECURE
         value: "true"
       - key: COOKIE_DOMAIN
