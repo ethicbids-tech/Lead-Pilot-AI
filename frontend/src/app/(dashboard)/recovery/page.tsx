@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   AlertCircle,
   AlertTriangle,
@@ -101,19 +101,23 @@ export default function RecoveryPage() {
   const [aiGenerating, setAiGenerating] = useState(false)
   const [copied, setCopied] = useState(false)
 
-  const loadData = async (isRefresh = false) => {
+  const filterRef = useRef({ courseFilter, searchTerm, minScore })
+  filterRef.current = { courseFilter, searchTerm, minScore }
+
+  const loadData = useCallback(async (isRefresh = false) => {
     if (isRefresh) setRefreshing(true)
     else setLoading(true)
     setError(null)
 
     try {
+      const { courseFilter: course, searchTerm: q, minScore: score } = filterRef.current
       const [overviewData, queueData] = await Promise.all([
         recoveryApi.getOverview().catch(() => null),
         recoveryApi.getQueue({
           category: selectedCategory === 'ALL' ? undefined : selectedCategory,
-          course: courseFilter || undefined,
-          search: searchTerm || undefined,
-          min_score: minScore,
+          course: course || undefined,
+          search: q || undefined,
+          min_score: score,
           page: page,
           page_size: 15,
         }),
@@ -127,11 +131,11 @@ export default function RecoveryPage() {
       setLoading(false)
       setRefreshing(false)
     }
-  }
+  }, [selectedCategory, page])
 
   useEffect(() => {
     loadData()
-  }, [selectedCategory, page])
+  }, [loadData])
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault()

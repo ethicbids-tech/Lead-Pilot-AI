@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useTransition } from 'react'
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
 import Link from 'next/link'
 import {
   Users,
@@ -84,11 +84,14 @@ export default function LeadsPage() {
   const [importResult, setImportResult] = useState<CSVImportResult | null>(null)
   const [importing, setImporting] = useState(false)
 
-  const fetchLeads = async () => {
+  const searchRef = useRef(search)
+  searchRef.current = search
+
+  const fetchLeads = useCallback(async () => {
     setLoading(true)
     try {
       const data = await leadApi.getLeads({
-        search: search || undefined,
+        search: searchRef.current || undefined,
         status: selectedStatus || undefined,
         priority: selectedPriority || undefined,
         page,
@@ -102,11 +105,11 @@ export default function LeadsPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [page, selectedStatus, selectedPriority])
 
   useEffect(() => {
     fetchLeads()
-  }, [page, selectedStatus, selectedPriority])
+  }, [fetchLeads])
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault()

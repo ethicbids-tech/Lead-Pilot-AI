@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Bot,
   Sparkles,
@@ -57,7 +57,9 @@ export default function AIAssistantPage() {
   const [copied, setCopied] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  const fetchData = async () => {
+  const initializedRef = useRef(false)
+
+  const fetchData = useCallback(async () => {
     setLoading(true)
     try {
       const [leadsData, usageData, historyData] = await Promise.all([
@@ -68,7 +70,8 @@ export default function AIAssistantPage() {
       setLeads(leadsData.items)
       setUsage(usageData)
       setMessagesHistory(historyData)
-      if (historyData.length > 0 && !activeMessage) {
+      if (historyData.length > 0 && !initializedRef.current) {
+        initializedRef.current = true
         setActiveMessage(historyData[0])
         setEditedText(historyData[0].edited_content || historyData[0].generated_content)
       }
@@ -77,11 +80,11 @@ export default function AIAssistantPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
   useEffect(() => {
     fetchData()
-  }, [])
+  }, [fetchData])
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault()

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useParams } from 'next/navigation'
 import {
@@ -32,7 +32,7 @@ export default function LeadDetailPage() {
   const [error, setError] = useState<string | null>(null)
   const [updatingOptOut, setUpdatingOptOut] = useState(false)
 
-  const loadLead = async () => {
+  const loadLead = useCallback(async () => {
     if (!leadId) return
     setLoading(true)
     setError(null)
@@ -48,11 +48,11 @@ export default function LeadDetailPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [leadId])
 
   useEffect(() => {
     loadLead()
-  }, [leadId])
+  }, [loadLead])
 
   const handleMarkOptOut = async () => {
     if (!lead) return

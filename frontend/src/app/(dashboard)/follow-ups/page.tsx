@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   Bell,
   Plus,
@@ -67,7 +67,7 @@ export default function FollowUpsPage() {
   const [runningSweep, setRunningSweep] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     setLoading(true)
     try {
       const [tasksData, summaryData, leadsData] = await Promise.all([
@@ -83,11 +83,11 @@ export default function FollowUpsPage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [activeTab])
 
   useEffect(() => {
     fetchData()
-  }, [activeTab])
+  }, [fetchData])
 
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault()

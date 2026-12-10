@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { Sidebar } from './sidebar'
 import { Header } from './header'
+import { authApi } from '@/lib/api'
 import { clearTokens, getCurrentUser } from '@/lib/auth'
 
 const PAGE_TITLES: Record<string, string> = {
@@ -39,9 +40,15 @@ export function Shell({ children }: ShellProps) {
     setUser(getCurrentUser())
   }, [pathname])
 
-  const handleSignOut = () => {
-    clearTokens()
-    router.push('/login')
+  const handleSignOut = async () => {
+    try {
+      await authApi.logout()
+    } catch {
+      // Fall back to clearing local session metadata even if logout request fails
+    } finally {
+      clearTokens()
+      router.push('/login')
+    }
   }
 
   const pageTitle = getPageTitle(pathname)

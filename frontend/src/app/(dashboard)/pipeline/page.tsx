@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   GitBranch,
   Search,
@@ -67,11 +67,14 @@ export default function PipelinePage() {
   const [submitting, setSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
 
-  const fetchBoard = async () => {
+  const searchRef = useRef(search)
+  searchRef.current = search
+
+  const fetchBoard = useCallback(async () => {
     setLoading(true)
     try {
       const data = await pipelineApi.getBoard({
-        search: search || undefined,
+        search: searchRef.current || undefined,
         priority: selectedPriority || undefined,
       })
       setStages(data.stages)
@@ -81,11 +84,11 @@ export default function PipelinePage() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [selectedPriority])
 
   useEffect(() => {
     fetchBoard()
-  }, [selectedPriority])
+  }, [fetchBoard])
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault()
