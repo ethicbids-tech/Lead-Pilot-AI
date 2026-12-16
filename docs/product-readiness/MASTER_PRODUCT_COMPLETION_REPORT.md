@@ -1,9 +1,8 @@
 # LeadPilot AI — Master Product Completion & Release Candidate Report
 
-**Date:** 2026-12-10  
+**Date:** 2026-12-16  
 **Repository:** `ethicbids-tech/Lead-Pilot-AI` (`master`)  
-**Final Status:** **`RELEASE CANDIDATE`**  
-*(Core product is implemented, hardened, and verified locally & in CI; specific hosted staging provisioning and commercial/legal production launch dependencies remain.)*
+**Final Status:** **`RELEASE CANDIDATE (STAGING UNBLOCKED ON FRONTEND; RENDER & SUPABASE CREDENTIALS REQUIRED)`**
 
 ---
 
@@ -35,17 +34,16 @@
 - **Auth & Isolation:** `HttpOnly` + `SameSite=Lax` cookies, CSRF double-submit, `HS256` JWT allowlist + PEM/DER key rejection, atomic refresh-token replay prevention, `0` secrets in client chunks or tracked files.
 
 ## 5. Test Coverage & Verification Results
-- **Backend (`pytest tests/`):** **`134 passed`**, `0 failed` (`pip check` clean, `verify_system` passed).
-- **Frontend:** `tsc --noEmit` (`0`), `vitest run` (**`12/12` passed**), `next lint` (**`0` errors, `0` warnings**), `next build` (`16` routes passed).
-- **Cross-Browser Local E2E:** `30/30` scenarios passed across Chromium, Firefox `159.0`, and WebKit `27.2`.
-- **Docker Layer Scanner:** `8/8` tests (`15` subtests) passed.
+- **Backend (`pytest tests/`):** **`136 passed`**, `0 failed` (`alembic heads` = `010`, `verify_system` passed, `test_ci_docker_layer_scan.py` `8/8` passed).
+- **Frontend:** `tsc --noEmit` (`0`), `vitest run` (**`12/12` passed**), `next lint` (**`0` errors, `0` warnings**), `next build` (`16` routes passed), `opennextjs-cloudflare build` passed.
+- **Cross-Browser Local E2E (Prior Baseline `55a635a`):** `30/30` scenarios passed across Chromium, Firefox `159.0`, and WebKit `27.2`.
 
 ## 6. Deployment, Database, Redis & Admin Status
-- **Cloudflare Frontend:** **LIVE** at `https://leadpilot-ai-staging-frontend.ethicbids-technologies.workers.dev` (Version `25b33ea0-1a54-4495-a27e-7a16b9145f62`, `1.17 MiB` gzipped, `27 ms` startup; `/`, `/login`, `/register` `HTTP 200`; `/api/v1/health` `HTTP 503` pending `BACKEND_INTERNAL_URL`).
-- **Render Backend:** **BLOCKED** (`RENDER_API_KEY=NOT_SET`, Blueprint `render.yaml` not yet connected in `https://dashboard.render.com`).
-- **Supabase (`pvrzuiveizyiughmxobz`):** Alembic `010 (head)` verified in Docker PG 16 CI; live Supabase migration **BLOCKED** (no `DATABASE_URL_SYNC` / MCP OAuth blocked upstream).
-- **Upstash (`allowed-jaguar-214059.upstash.io:6379`):** `rediss://` verified from workstation (`PING=True`, `1/5` replay winner, `10/2` rate limit); Render-hosted check pending Render deployment.
-- **Staging Admin Account:** Not yet provisioned on hosted staging (blocked on Render + Supabase); synthetic local demo accounts exist in [seed_data.py](file:///e:/ethic%20ai/backend/app/scripts/seed_data.py).
+- **Cloudflare Frontend (`PASS`):** **LIVE** at `https://leadpilot-ai-staging-frontend.ethicbids-technologies.workers.dev` (Version `451e4a3d-fe2f-4b3b-bc2e-8ece5a806d58`, `1.17 MiB` gzipped, `31 ms` startup; `GET /` `307`, `/login` `200`, `/register` `200`, static CSS/JS `200`; `/api/v1/health` `503 {"detail":"Backend proxy not configured"}` until `BACKEND_INTERNAL_URL` is set; proxy timeout raised to `50_000` ms for Render Free cold starts).
+- **Render Backend (`BLOCKED`):** `RENDER_API_KEY=NOT_SET`, `render` CLI absent, `https://leadpilot-ai-staging-backend.onrender.com/health` returns `404` (`x-render-routing: no-server`). Blueprint [render.yaml](file:///e:/ethic%20ai/render.yaml) requires dashboard connection; backend staging fixes (`/api/v1/health`, `/api/v1/ready`, scoped auth rate limiting, PgBouncer `:6543/` support) are committed and ready.
+- **Supabase (`pvrzuiveizyiughmxobz`) (`BLOCKED`):** Alembic `010 (head)` verified locally/CI (`validate_postgres_staging.py` updated for dynamic head); live Supabase migration blocked (`DATABASE_URL` / `DATABASE_URL_SYNC` / `SUPABASE_ACCESS_TOKEN` `NOT_SET`, no `supabase` CLI).
+- **Upstash (`allowed-jaguar-214059.upstash.io:6379`) (`NOT TESTED` on Render):** Workstation `rediss://` verified earlier; Render-hosted check pending Render deployment.
+- **Hosted Acceptance & Staging Admin (`NOT TESTED`):** Blocked on Render + Supabase; synthetic local demo accounts exist in [seed_data.py](file:///e:/ethic%20ai/backend/app/scripts/seed_data.py). See [PHASE_33_BACKEND_AND_LOGIN_ACCEPTANCE.md](file:///e:/ethic%20ai/docs/product-readiness/PHASE_33_BACKEND_AND_LOGIN_ACCEPTANCE.md).
 
 ## 7. Free-Tier Constraints & Documentation Index
 - **Free-Tier Limits (`$0 / ₹0`):** Cloudflare (`3 MiB` gzip, `10 ms` CPU, `100k` req/day), Render Free (`512 MB` RAM, 15m sleep / cold starts, ephemeral FS), Supabase Free (`500 MB`, 7d pause, no automatic PITR backups), Upstash Free (`250 MB`, `500K` cmd/month), Resend Free (`100`/day).

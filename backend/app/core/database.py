@@ -14,6 +14,9 @@ if settings.async_database_url.startswith("postgresql+asyncpg"):
         _async_connect_args["ssl"] = "require"
     if settings.DB_STATEMENT_CACHE_SIZE is not None:
         _async_connect_args["statement_cache_size"] = settings.DB_STATEMENT_CACHE_SIZE
+    elif ":6543/" in settings.async_database_url:
+        # Supabase Transaction Pooler (PgBouncer port 6543) does not support prepared statements
+        _async_connect_args["statement_cache_size"] = 0
 
 # Async engine (asyncpg) — pool sized for Supabase Session Pooler limits
 async_engine = create_async_engine(

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 
-const PROXY_TIMEOUT_MS = 15_000
+const PROXY_TIMEOUT_MS = 50_000 // Accommodate Render Free cold-start wake-up (30-50s)
 const MAX_BODY_BYTES = 6 * 1024 * 1024 // 6 MiB (supports 5 MiB CSV import + multipart overhead)
 
 function jsonError(status: number, detail: string): NextResponse {

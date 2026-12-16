@@ -125,11 +125,13 @@ app.include_router(notifications_router, prefix="/api/v1")
 
 
 @app.get("/health")
+@app.get("/api/v1/health")
 async def health():
     return {"status": "ok", "version": settings.APP_VERSION}
 
 
 @app.get("/ready")
+@app.get("/api/v1/ready")
 async def readiness():
     """Verify system readiness and database/Redis connectivity (without exposing secrets)."""
     try:

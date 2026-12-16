@@ -113,7 +113,7 @@ async def auth_rate_limit_middleware(request: Request, call_next: Callable):
             return await call_next(request)
 
     if (
-        request.url.path.startswith("/api/v1/auth")
+        request.url.path in ("/api/v1/auth/login", "/api/v1/auth/register", "/api/v1/auth/refresh")
         or "/invites" in request.url.path
         or request.url.path.endswith("/invite")
     ):
